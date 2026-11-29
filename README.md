@@ -1,56 +1,42 @@
-# Welcome to your Expo app 👋
+# FlightElevate pilot app
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+Mobile app (Expo SDK 58, React Native) for pilots using FlightElevate on their own or with a
+school. It is a second frontend on the same backend as the website
+(`https://api.flightelevate.com`); backend rules live in `FlightElevate/Backend/app/PilotApp`.
 
-## Get started
+## Run it
 
-1. Install dependencies
+    npm install
+    npx expo start
 
-   ```bash
-   npm install
-   ```
+Scan the QR code with the Expo Go app (iOS: Camera app). Sign in with a FlightElevate account.
 
-2. Start the app
+## Folders
 
-   ```bash
-   npx expo start
-   ```
+Routes in `src/app` are one line each; everything else lives in a module.
 
-In the output, you'll find options to open the app in a
+| Folder | What it does |
+| --- | --- |
+| `src/app/` | Expo Router routes only (tabs, login, modals). |
+| `src/config.ts` | Backend and website addresses. |
+| `src/modules/core/` | API client (token, error handling), device storage, online/offline. |
+| `src/modules/auth/` | Login, secure token, signed-in user, account screen. |
+| `src/modules/logbook/` | Logbook list, log a flight, offline queue (entries saved on the phone are sent when back online). |
+| `src/modules/aircraft/` | My aircraft (personal profiles, no meters) and the school fleet (read-only). |
+| `src/modules/maps/` | Map tab. Behind the same switch as the website (`can_use_map` / `MAP_ALLOWED_USERS`); everyone sees "coming soon" while maps are in testing. |
+| `src/modules/billing/` | Free-hours / plan status. Buying plans (Stripe, in-app purchase) comes later. |
+| `src/modules/ui/` | Shared components and colors (large touch targets, light/dark). |
 
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
+## Rules (same as the backend)
 
-You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
+- One logbook per pilot across every school. Entries keep their own copy of the aircraft details.
+- An entry uses a personal aircraft or a school aircraft, never both, and shows which.
+- Personal aircraft have no Hobbs/tach, maintenance or squawks.
+- Pilots with no school: free up to 300 logged hours, then a plan is needed to add entries.
+  Viewing and existing entries are never blocked.
 
-## Get a fresh project
+## Next
 
-When you're ready, run:
-
-```bash
-npm run reset-project
-```
-
-This command will move the starter code to the **example** directory and create a blank **src/app** directory where you can start developing.
-
-### Other setup steps
-
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
-
-## Learn more
-
-To learn more about developing your project with Expo, look at the following resources:
-
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
-
-## Join the community
-
-Join our community of developers creating universal apps.
-
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+- In-app sign-up with an email code
+- Native map (MapLibre; needs a development build, not Expo Go)
+- Plans: Stripe + in-app purchase
