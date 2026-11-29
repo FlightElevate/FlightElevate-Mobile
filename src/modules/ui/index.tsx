@@ -1,4 +1,4 @@
-import { createContext, useContext, type ReactNode } from 'react';
+import { createContext, useContext, useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
   Platform,
@@ -8,6 +8,7 @@ import {
   Text,
   TextInput,
   useColorScheme,
+  useWindowDimensions,
   View,
   type TextInputProps,
   type TextStyle,
@@ -61,6 +62,17 @@ export function Screen({
   const aboveTabBar = !edgeToEdge && Platform.OS === 'ios' && !Platform.isPad;
   const glass = aboveTabBar && isLiquidGlassAvailable(); // iOS 26+: Apple's Liquid Glass, like the tab bar
   const scheme = useColorScheme() === 'dark' ? 'dark' : 'light'; // follows the phone's Light/Dark setting
+  // The panel is only as wide as its buttons, centred over this screen's tab and kept inside the
+  // tab bar's edges. It stays hidden until measured so it doesn't jump into place.
+  const { width: screenW } = useWindowDimensions();
+  const [panelW, setPanelW] = useState(0);
+  const barW = screenW - 40; // the floating tab bar is inset 20 each side
+  const tabX = tab !== undefined ? (barW * (tab + 0.5)) / 4 : barW / 2;
+  const panelPlace = {
+    marginLeft: panelW ? Math.min(Math.max(tabX - panelW / 2, 0), barW - panelW) : 0,
+    opacity: panelW ? 1 : 0,
+  };
+  const measure = (e: { nativeEvent: { layout: { width: number } } }) => setPanelW(e.nativeEvent.layout.width);
   return (
     <View style={{ flex: 1, backgroundColor: c.background }}>
       <ScrollView
@@ -76,23 +88,25 @@ export function Screen({
         // just above the tab bar and lined up with it, with a small point aimed at this screen's tab.
         <View pointerEvents="box-none" style={[styles.floatWrap, { bottom: bottom + 8 }]}>
           {glass ? (
-            <GlassContainer spacing={12} style={styles.floatGlassGroup}>
-              <GlassView glassEffectStyle="regular" colorScheme={scheme} style={styles.floatPanel}>
+            <GlassContainer pointerEvents="box-none" spacing={12} style={styles.floatGlassGroup}>
+              <GlassView glassEffectStyle="regular" colorScheme={scheme} onLayout={measure} style={[styles.floatPanel, panelPlace]}>
                 <OnGlass.Provider value>{actions}</OnGlass.Provider>
               </GlassView>
               {tab !== undefined ? (
-                <GlassView glassEffectStyle="regular" colorScheme={scheme} style={[styles.floatPointer, { left: `${(tab + 0.5) * 25}%` }]} />
+                <GlassView glassEffectStyle="regular" colorScheme={scheme} style={[styles.floatPointer, { left: tabX }]} />
               ) : null}
             </GlassContainer>
           ) : (
             <>
-              <View style={[styles.floatPanel, styles.floatSolid, { backgroundColor: c.card, borderColor: c.border }]}>{actions}</View>
+              <View onLayout={measure} style={[styles.floatPanel, styles.floatSolid, panelPlace, { backgroundColor: c.card, borderColor: c.border }]}>
+                {actions}
+              </View>
               {tab !== undefined ? (
                 <View
                   style={[
                     styles.floatPointer,
                     styles.floatPointerSolid,
-                    { left: `${(tab + 0.5) * 25}%`, backgroundColor: c.card, borderColor: c.border },
+                    { left: tabX, backgroundColor: c.card, borderColor: c.border },
                   ]}
                 />
               ) : null}
@@ -257,6 +271,7 @@ const styles = StyleSheet.create({
   floatWrap: { position: 'absolute', left: 20, right: 20, paddingBottom: 6 },
   floatGlassGroup: { paddingBottom: 6, marginBottom: -6 },
   floatPanel: {
+    alignSelf: 'flex-start',
     flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
