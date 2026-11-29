@@ -1,6 +1,7 @@
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { Alert, Pressable, RefreshControl } from 'react-native';
+import { SymbolView } from 'expo-symbols';
+import { ActivityIndicator, Alert, Platform, Pressable, RefreshControl, Text } from 'react-native';
 
 import { useAuth } from '@/modules/auth/AuthContext';
 import { PlanCard } from '@/modules/billing/PlanCard';
@@ -102,13 +103,35 @@ export default function LogbookScreen() {
       actions={
         <>
           <Button size="small" title="Endorsements" variant="secondary" onPress={() => router.push('/endorsements')} />
-          {entries.length > 0 ? (
-            <Button size="small" title="Export" variant="secondary" onPress={chooseExport} loading={exporting !== null} />
-          ) : null}
           <Button size="small" title="Log a flight" onPress={() => router.push('/log-flight')} disabled={blocked} />
         </>
       }>
-      <Title right={<SettingsButton />}>Logbook</Title>
+      <Title
+        right={
+          <Row style={{ gap: 4, flexWrap: 'nowrap' }}>
+            {/* Export is occasional, so it lives up here as the standard share button, not in the bottom actions. */}
+            {entries.length > 0 ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Export logbook"
+                hitSlop={12}
+                onPress={chooseExport}
+                disabled={exporting !== null}
+                style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1, padding: 6 })}>
+                {exporting !== null ? (
+                  <ActivityIndicator color={c.muted} />
+                ) : Platform.OS === 'ios' ? (
+                  <SymbolView name="square.and.arrow.up" size={24} tintColor={c.muted} />
+                ) : (
+                  <Text style={{ fontSize: 15, fontWeight: '600', color: c.accent }}>Export</Text>
+                )}
+              </Pressable>
+            ) : null}
+            <SettingsButton />
+          </Row>
+        }>
+        Logbook
+      </Title>
       <PlanCard plan={plan} compact />
       {!online || fromCache ? (
         <Banner tone="info">
