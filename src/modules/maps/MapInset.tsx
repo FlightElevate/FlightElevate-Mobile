@@ -1,4 +1,4 @@
-import { memo, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { PanResponder, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
 import { Camera, Map as MapLibreMap, NativeUserLocation } from '@maplibre/maplibre-react-native';
 
@@ -31,10 +31,13 @@ const MARGIN = 10;
 /**
  * Small live map in a corner, used when panels leave too little of the main map visible (a chart
  * in portrait, the full planner form, a phone). Shows the route and your position; not
- * interactive itself: drag it to another corner, tap it to go back to the full map.
+ * interactive itself: drag it anywhere, tap it to go back to the full map.
  */
+/** Where the pop-up was last dropped, kept while the app runs so it reopens there. */
+let lastSpot: { x: number; y: number } | null = null;
+
 export default memo(function MapInset({ mapStyle, route, area, focus, showPosition, label = 'Map', onPress, width = 260, height = 190, corner: initial = 'br' }: Props) {
-  const [corner, setCorner] = useState<Corner>(initial);
+  const [corner] = useState<Corner>(initial);
   const [box, setBox] = useState({ w: 0, h: 0 });
   const [drag, setDrag] = useState<{ dx: number; dy: number } | null>(null);
   const moved = useRef(false);
@@ -44,10 +47,27 @@ export default memo(function MapInset({ mapStyle, route, area, focus, showPositi
     if (w !== box.w || h !== box.h) setBox({ w, h });
   };
 
+  // Where it sits: a corner at first, then wherever it was dropped (kept on screen).
+  const [spot, setSpotState] = useState<{ x: number; y: number } | null>(lastSpot);
+  const setSpot = (v: { x: number; y: number } | null) => {
+    lastSpot = v;
+    setSpotState(v);
+  };
+  const base = () => {
+    if (spot) return spot;
+    return {
+      x: corner[1] === 'l' ? MARGIN : box.w - width - MARGIN,
+      y: corner[0] === 't' ? MARGIN : box.h - height - MARGIN,
+    };
+  };
+  const clamp = (v: number, max: number) => Math.min(Math.max(MARGIN, v), Math.max(MARGIN, max - MARGIN));
+
   const pan = useMemo(
     () =>
       PanResponder.create({
         onStartShouldSetPanResponder: () => true,
+        onMoveShouldSetPanResponder: () => true,
+        onPanResponderTerminationRequest: () => false,
         onPanResponderGrant: () => {
           moved.current = false;
         },
@@ -61,26 +81,33 @@ export default memo(function MapInset({ mapStyle, route, area, focus, showPositi
             onPress();
             return;
           }
-          // Snap to the corner nearest to where it was dropped.
-          setCorner((c) => {
-            const left = c[1] === 'l';
-            const top = c[0] === 't';
-            const x = (left ? 0 : 1) * box.w + g.dx;
-            const y = (top ? 0 : 1) * box.h + g.dy;
-            return `${y < box.h / 2 ? 't' : 'b'}${x < box.w / 2 ? 'l' : 'r'}` as Corner;
-          });
+          const b = base();
+          setSpot({ x: clamp(b.x + g.dx, box.w - width), y: clamp(b.y + g.dy, box.h - height) });
         },
         onPanResponderTerminate: () => setDrag(null),
       }),
-    [box, onPress],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [box, onPress, spot, corner, width, height],
   );
+
+  // Keep it on screen when the space around it changes (rotation, fold, panels).
+  useEffect(() => {
+    if (spot && box.w && box.h) {
+      const x = clamp(spot.x, box.w - width);
+      const y = clamp(spot.y, box.h - height);
+      if (x !== spot.x || y !== spot.y) setSpot({ x, y });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [box.w, box.h, width, height]);
 
   const bounds = focus?.bbox ?? routeBounds(route.waypoints);
   const single = bounds && bounds[0] === bounds[2] && bounds[1] === bounds[3];
-  const pos = {
-    [corner[0] === 't' ? 'top' : 'bottom']: MARGIN,
-    [corner[1] === 'l' ? 'left' : 'right']: MARGIN,
-  };
+  const pos = spot
+    ? { left: spot.x, top: spot.y }
+    : {
+        [corner[0] === 't' ? 'top' : 'bottom']: MARGIN,
+        [corner[1] === 'l' ? 'left' : 'right']: MARGIN,
+      };
 
   return (
     <View style={[StyleSheet.absoluteFill, { top: area.top, bottom: area.bottom, left: area.left, right: area.right }]} pointerEvents="box-none" onLayout={onLayout}>

@@ -21,6 +21,7 @@ import {
   type Waypoint,
 } from './flightPlan';
 import FuelPanel from './FuelPanel';
+import ProcedurePicker from './ProcedurePicker';
 import { badLegsFrom, setBadLegs } from './hints';
 import { loadNavData, preloadNavData } from './navData';
 import { Button, cardStyle, COLORS, Empty, NumInput, Note, Row, SectionTitle, Segmented, TRow, zulu } from './PlannerBits';
@@ -235,7 +236,7 @@ function PlanTab({
           accessibilityLabel="Route: airports, navaids, fixes and airways"
         />
         <View style={styles.routeActions}>
-          <Text style={styles.hintInline}>Airports, navaids, fixes, airways (V24, J45), DCT</Text>
+          <Text style={styles.hintInline}>Airports, navaids, fixes, airways (V24, J45), SIDs / STARs, DCT</Text>
           <View style={styles.flex} />
           {busy ? <ActivityIndicator /> : null}
           <Button label="Set route" tone="primary" onPress={() => applyRoute(draft)} disabled={busy || (draft === plan.route && tokens.length > 0)} />
@@ -258,6 +259,8 @@ function PlanTab({
           ))}
       </View>
 
+      <ProcedurePicker plan={plan} onChange={onChange} />
+
       <SectionTitle>Waypoints ({wps.length})</SectionTitle>
       <View style={cardStyle}>
         {wps.length === 0 ? <Text style={styles.emptyRow}>No route yet. Type one above, add points below, or tap the map.</Text> : null}
@@ -267,7 +270,7 @@ function PlanTab({
             <View style={styles.flex}>
               <Text style={styles.wpIdent}>{w.ident || '·'}</Text>
               <Text style={styles.wpSub} numberOfLines={1}>
-                {[typeLabel(w), w.name || `${Math.abs(w.lat).toFixed(3)}${w.lat >= 0 ? 'N' : 'S'} ${Math.abs(w.lon).toFixed(3)}${w.lon >= 0 ? 'E' : 'W'}`].join(' · ')}
+                {[w.proc ? (w.proc === '@APP' ? 'Approach' : w.name) : typeLabel(w), w.limit || null, w.proc ? null : w.name || `${Math.abs(w.lat).toFixed(3)}${w.lat >= 0 ? 'N' : 'S'} ${Math.abs(w.lon).toFixed(3)}${w.lon >= 0 ? 'E' : 'W'}`].filter(Boolean).join(' · ')}
               </Text>
             </View>
             <IconButton label="▲" a11y={`Move ${w.ident} up`} disabled={i === 0} onPress={() => onChange(moveWaypoint(plan, i, -1))} />

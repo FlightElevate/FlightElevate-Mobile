@@ -44,3 +44,5 @@ export { navlogText } from './navlog';
 export { ALT_LEVELS, makeWindAt, useRouteWinds } from './routeWinds';
 export { buildRouteGeo, greatCircle } from './routeGeo';
 export { listServerPlans, getServerPlan, saveServerPlan, deleteServerPlan, toServerPlan, mergeFlights } from './server';
+export { useProcedureSync, useAirportProcedures } from './procSync';
+export { loadProcedures, procedureOptions, approachOptions, approachPoints, runwaysOf } from './procedures';

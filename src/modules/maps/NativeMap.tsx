@@ -23,7 +23,7 @@ import { loadAirportIndex } from './aviation/airportSearch';
 import AirportSearch from './AirportSearch';
 import AviationLayers from './AviationLayers';
 import ChartViewer, { useOpenChart } from './ChartViewer';
-import RoutePlanner, { RouteLayers, useFlightPlan } from './flightplan';
+import RoutePlanner, { RouteLayers, useFlightPlan, useProcedureSync } from './flightplan';
 import { routeBounds, withWaypoints, type Waypoint, type WaypointType } from './flightplan/flightPlan';
 import { nmPerPoint, placeFromMap } from './flightplan/mapEdit';
 import { usePlanModel } from './flightplan/planModel';
@@ -145,6 +145,8 @@ export default function NativeMap() {
   const [open, setOpen] = useState<Open>(null);
   const [planning, setPlanning] = useState(false);
   const [route, setRoute] = useFlightPlan();
+  // SIDs / STARs of the departure and destination: loaded and joined into the route.
+  useProcedureSync(route);
   const planningRef = useRef(false);
   planningRef.current = planning;
   const routeRef = useRef(route);
@@ -492,7 +494,9 @@ export default function NativeMap() {
         : { position: 'absolute' as const, left: 12, bottom: bottom + 8, width: 200, height: 260 }, // bottom-left: the airport sheet is bottom-right
       // Only when the map is really hidden: a chart full screen, or the planner form filling a
       // phone. Not for the airport page or a TFR: the map stays visible above those sheets.
-      inset: (chartFull || side === 'planner') && visible < INSET_BELOW,
+      // A side panel with a usable strip of map beside it (folded iPhone Duo, landscape phone): the
+      // map is in view already, so no inset there either.
+      inset: (chartFull || (side === 'planner' && width - panelW < 220)) && visible < INSET_BELOW,
     };
   }, [wide, width, height, top, insets.top, insets.bottom, planning, drawer, editOpen, open, chart, chartSwapped, sheetHeights, sheetStop, sheetDy]);
 

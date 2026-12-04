@@ -3,7 +3,7 @@ import { GeoJSONSource, Layer } from '@maplibre/maplibre-react-native';
 
 import type { FlightPlanState } from './flightPlan';
 import { useRouteHints } from './hints';
-import { buildRouteGeo, greatCircle } from './routeGeo';
+import { buildRouteGeo, greatCircle, missedLine } from './routeGeo';
 
 // Same colours as the website's light map theme: the route is magenta, legs already flown grey.
 const C = { route: '#d81bd8', casing: '#ffffff', past: '#8b929c', halo: '#ffffff' };
@@ -35,6 +35,7 @@ type Props = { route: FlightPlanState };
 export const RouteLayers = memo(function RouteLayers({ route }: Props) {
   const { waypoints, activeLeg } = route;
   const geo = useMemo(() => buildRouteGeo(waypoints, activeLeg), [waypoints, activeLeg]);
+  const missed = useMemo(() => missedLine(route.approach?.points.length && waypoints.some((w) => w.proc === '@APP') ? route.approach.missed : null), [route.approach, waypoints]);
   const hints = useRouteHints();
   // Legs the parser couldn't join (only while the route is the one they were found for).
   const bad = useMemo(() => {
@@ -101,6 +102,14 @@ export const RouteLayers = memo(function RouteLayers({ route }: Props) {
             } as never
           }
           paint={{ 'text-color': C.route, 'text-halo-color': C.halo, 'text-halo-width': 2 }}
+        />
+      </GeoJSONSource>
+      <GeoJSONSource id="fe-route-missed" data={missed as never}>
+        <Layer
+          id="fe-route-missed-line"
+          type="line"
+          layout={{ 'line-cap': 'round', 'line-join': 'round' } as never}
+          paint={{ 'line-color': C.route, 'line-width': 2.5, 'line-dasharray': [2, 1.6], 'line-opacity': 0.8 } as never}
         />
       </GeoJSONSource>
       <GeoJSONSource id="fe-route-bad" data={bad as never}>

@@ -2,8 +2,9 @@
 //
 // Knows: airports (KIMM, IMM, 3I4), navaids (BVT), fixes (HOBBI), airways between two points
 // (V97, J45, T270, Q100), DCT, points you tapped on the map (USR1), and coordinates
-// (4012N08630W or 40.2/-86.5). SID / STAR / runway strings (RW34R.CGULL1.TWF) are recognised and
-// marked "soon": they need procedure data the app does not have yet. The parser only reads data;
+// (4012N08630W or 40.2/-86.5), and SIDs / STARs at the first / last airport (RW34R.CGULL1.TWF,
+// BROPH.SPUUD4.RW10R, or just CGULL1) from the FAA procedure files (procedures.ts), once those are
+// loaded for the two airports; until then they are marked "soon". The parser only reads data;
 // it never touches the map or React, and parseRouteSafe never throws.
 //
 // Same ident in several places (fixes reuse names worldwide): the one closest to the previous
@@ -11,6 +12,7 @@
 import { distanceNm } from '../aviation/navMath';
 import type { IndexedAirport } from '../aviation/airportSearch';
 import type { Waypoint } from './flightPlan';
+import { proceduresNow, resolveProcedureToken, type AirportProcedures } from './procedures';
 
 const AIRWAY_RE = /^(V|J|T|Q|A|B|G|R|L|M|N|W|Y|UL|UN|UM|UT)\d{1,4}[A-Z]?$/;
 const PROC_RE = /\./; // RW34R.CGULL1.TWF, BROPH.SPUUD4.RW10R
@@ -45,6 +47,8 @@ export type ParseContext = {
   near?: readonly [number, number] | null;
   /** Points already in the plan with no database entry (taps on the map: USR1). */
   user?: readonly Waypoint[] | null;
+  /** SIDs / STARs of the departure and destination; by default whatever is loaded for the first and last word. */
+  procs?: { dep: AirportProcedures | null; arr: AirportProcedures | null; depRunway?: string | null; arrRunway?: string | null } | null;
 };
 
 function closest<T extends { lon: number; lat: number }>(list: readonly T[] | undefined, from: { lon: number; lat: number } | null): T | null {
@@ -184,6 +188,7 @@ function alongAirway(nav: NavData, ident: string, a: { lon: number; lat: number 
 export function parseRoute(text: string, ctx: ParseContext = {}): ParsedRoute {
   const words = String(text || '').toUpperCase().split(/[\s,]+/).filter(Boolean);
   const tokens: RouteToken[] = words.map((w) => ({ text: w, status: 'ok', points: [] }));
+  const procs = ctx.procs ?? (words.length ? { dep: proceduresNow(words[0]), arr: words.length > 1 ? proceduresNow(words[words.length - 1]) : null } : null);
   // Pass 1: fixed points, each chosen nearest the point before it.
   let last: Waypoint | { lon: number; lat: number } | null = ctx.near ? { lon: ctx.near[0], lat: ctx.near[1] } : null;
   for (const t of tokens) {
@@ -194,10 +199,26 @@ export function parseRoute(text: string, ctx: ParseContext = {}): ParsedRoute {
       last = coord;
       continue;
     }
-    if (PROC_RE.test(t.text)) {
-      t.status = 'soon';
-      t.note = 'SIDs, STARs and runways are not in the app yet. Type the fixes instead.';
-      continue;
+    const dotted = PROC_RE.test(t.text);
+    if (dotted || procs?.dep?.sids?.[t.text] || procs?.arr?.stars?.[t.text]) {
+      const p = procs ? resolveProcedureToken(t.text, procs) : null;
+      if (p?.points.length) {
+        t.points = p.points.map((w) => ({ ...w, proc: t.text }));
+        if (p.note) {
+          t.status = 'warn';
+          t.note = p.note;
+        }
+        last = t.points[t.points.length - 1];
+        continue;
+      }
+      if (dotted) {
+        const haveData = Boolean(procs?.dep || procs?.arr);
+        t.status = haveData ? 'notfound' : 'soon';
+        t.note = haveData
+          ? `Not a SID at ${words[0]} or a STAR at ${words[words.length - 1]}`
+          : 'Loading SIDs and STARs (US airports only)';
+        continue;
+      }
     }
     if (AIRWAY_RE.test(t.text) && ctx.nav?.airways.has(t.text) && !ctx.user?.some((w) => w.ident === t.text)) {
       t.airway = true;

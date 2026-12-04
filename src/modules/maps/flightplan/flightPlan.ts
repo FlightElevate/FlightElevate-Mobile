@@ -35,6 +35,24 @@ export type Waypoint = {
   altFt?: number | null;
   /** Magnetic variation, degrees, east positive. */
   magvar?: number | null;
+  /** Procedure points: the route word they came from (RW05.MAREO1.KLYNE), or "@APP" for the approach. */
+  proc?: string;
+  /** Charted altitude / speed limit at a procedure fix ("+3000 210 kt"). */
+  limit?: string;
+  /** RF leg ending here: a constant-radius arc around `center`. */
+  arc?: { center: [number, number]; turn: 'L' | 'R' } | null;
+};
+
+/** The approach to the destination, kept with the plan so the route can end at the runway. */
+export type PlanApproach = {
+  airport: string;
+  id: string;
+  name: string;
+  transition: string | null;
+  runway: string | null;
+  points: Waypoint[];
+  /** Missed approach, drawn dashed and not counted in the distance. */
+  missed: Waypoint[];
 };
 
 export type FlightPlanState = {
@@ -53,6 +71,10 @@ export type FlightPlanState = {
   aircraft: AircraftInput;
   cruiseAltFt: number | null;
   fuel?: FuelInputsRaw;
+  /** Runways picked for the SID / STAR / approach. */
+  departureRunway?: string | null;
+  arrivalRunway?: string | null;
+  approach?: PlanApproach | null;
 };
 
 export function emptyPlan(tas = 110): FlightPlanState {
@@ -127,15 +149,45 @@ export function parseFlights(raw: string | null): SavedFlight[] {
 
 /* ---------- Editing the waypoint list ---------- */
 
+/**
+ * The route word for each waypoint: its identifier, or for a SID / STAR the procedure word on its
+ * first point and '' on the rest; approach points have none (the approach is kept apart).
+ */
+export function routeWordsOf(waypoints: readonly Waypoint[]): string[] {
+  return waypoints.map((w, i) => {
+    if (w.proc === '@APP') return '';
+    if (w.proc) return waypoints[i - 1]?.proc === w.proc ? '' : w.proc;
+    return w.ident;
+  });
+}
+
 /** Replace the waypoints (keeps everything else), rewriting the route text from their identifiers. */
 export function withWaypoints(plan: FlightPlanState, waypoints: Waypoint[]): FlightPlanState {
   const legs = Math.max(0, waypoints.length - 1);
-  return { ...plan, waypoints, route: waypoints.map((w) => w.ident).filter(Boolean).join(' '), activeLeg: Math.min(plan.activeLeg, Math.max(0, legs - 1)) };
+  return { ...plan, waypoints, route: routeWordsOf(waypoints).filter(Boolean).join(' '), activeLeg: Math.min(plan.activeLeg, Math.max(0, legs - 1)) };
+}
+
+/**
+ * The approach points go in before the destination when the route ends at the approach's airport
+ * (a fix repeated where the route meets the approach counts once).
+ */
+export function withApproachPoints(waypoints: readonly Waypoint[], approach: PlanApproach | null | undefined): Waypoint[] {
+  const list = waypoints.filter((w) => w.proc !== '@APP');
+  const last = list[list.length - 1];
+  if (!approach?.points.length || !last || last.type !== 'airport' || last.ident !== approach.airport) return list;
+  const body = list.slice(0, -1);
+  const app = approach.points.map((w) => ({ ...w, proc: '@APP' }));
+  const out = [...body];
+  for (const p of app) if (out[out.length - 1]?.ident !== p.ident) out.push(p);
+  out.push(last);
+  return out;
 }
 
 /** Replace the waypoints and the route text together (what the route parser found). */
 export function withParsedRoute(plan: FlightPlanState, route: string, waypoints: Waypoint[]): FlightPlanState {
-  return { ...plan, route, waypoints, activeLeg: 0 };
+  const last = waypoints[waypoints.length - 1];
+  const approach = plan.approach && last?.ident === plan.approach.airport ? plan.approach : null;
+  return { ...plan, route, waypoints: withApproachPoints(waypoints, approach), approach, activeLeg: 0 };
 }
 
 export function removeWaypoint(plan: FlightPlanState, index: number): FlightPlanState {
@@ -158,7 +210,9 @@ export function insertWaypoint(plan: FlightPlanState, index: number, wp: Waypoin
 }
 
 export function reverseRoute(plan: FlightPlanState): FlightPlanState {
-  return { ...withWaypoints(plan, [...plan.waypoints].reverse()), activeLeg: 0 };
+  // SIDs, STARs and the approach belong to their airports: they don't fly backwards.
+  const plain = plan.waypoints.filter((w) => !w.proc).reverse();
+  return { ...withWaypoints(plan, plain), activeLeg: 0, departureRunway: null, arrivalRunway: null, approach: null };
 }
 
 /** A new empty plan that keeps the aircraft's numbers and fuel inputs. */

@@ -106,7 +106,17 @@ export default memo(function ProfileChart({ waypoints, terrain, profile, cruiseA
     const ticks: number[] = [];
     for (let v = 0; v <= yMax + 1; v += step) ticks.push(v);
     const pointDist = terrain?.pointDist ?? profile?.pointDist ?? [];
-    const marks = waypoints.map((w, i) => ({ ident: w.ident, x: x(pointDist[i] ?? 0), alt: altAt(profile, pointDist[i] ?? 0) }));
+    const marks = waypoints.map((w, i) => ({ ident: w.ident, x: x(pointDist[i] ?? 0), alt: altAt(profile, pointDist[i] ?? 0), label: true }));
+    // Labels only where there is room (SIDs / STARs put many points close together); the first and
+    // last always show.
+    const GAP = 56;
+    let lastX = -Infinity;
+    marks.forEach((m, i) => {
+      const end = marks.length - 1;
+      const tooClose = m.x - lastX < GAP || (i !== end && marks[end].x - m.x < GAP);
+      m.label = i === 0 || i === end || !tooClose;
+      if (m.label) lastX = m.x;
+    });
     const phase = [
       profile && profile.tocDist > 0 && profile.tocDist < total ? { label: 'TOC', x: x(profile.tocDist), y: y(profile.topAltFt) } : null,
       profile && profile.todDist != null && profile.todDist > 0 && profile.todDist < total ? { label: 'TOD', x: x(profile.todDist), y: y(profile.topAltFt) } : null,
@@ -141,7 +151,7 @@ export default memo(function ProfileChart({ waypoints, terrain, profile, cruiseA
               <Text style={styles.phaseText}>{p.label}</Text>
             </View>
           ))}
-          {chart.marks.map((m, i) => (
+          {chart.marks.map((m, i) => !m.label ? null : (
             <Text
               key={`l${i}`}
               numberOfLines={1}

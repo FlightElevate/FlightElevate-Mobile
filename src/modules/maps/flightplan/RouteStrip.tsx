@@ -3,7 +3,7 @@ import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, 
 
 import { loadAirportIndex } from '../aviation/airportSearch';
 import { nmText, timeText } from '../aviation/navMath';
-import { moveWaypoint, removeWaypoint, withParsedRoute, type FlightPlanState, type Waypoint } from './flightPlan';
+import { moveWaypoint, removeWaypoint, routeWordsOf, withParsedRoute, type FlightPlanState, type Waypoint } from './flightPlan';
 import { badLegsFrom, setBadLegs, setPreview } from './hints';
 import { nearestLeg } from './mapEdit';
 import { loadNavData } from './navData';
@@ -102,11 +102,11 @@ export default memo(function RouteStrip({ plan, model, onChange, selected, onSel
     setNote('');
     try {
       const [nav, airports] = await Promise.all([loadNavData().catch(() => null), loadAirportIndex().catch(() => null)]);
-      const idents = wps.map((w) => w.ident);
+      const idents = routeWordsOf(wps);
       // One point: where the preview showed it. Several (an airway, a string): after the pick or at the end.
       const single = !/\s/.test(extra) ? parseRouteSafe(extra, { nav, airports, near, user: wps.filter((w) => w.type === 'user') }).waypoints : [];
       const at = single.length === 1 ? insertAt(single[0]) : selected != null ? selected + 1 : idents.length;
-      const routeText = [...idents.slice(0, at), extra, ...idents.slice(at)].join(' ');
+      const routeText = [...idents.slice(0, at), extra, ...idents.slice(at)].filter(Boolean).join(' ');
       const parsed = parseRouteSafe(routeText, { nav, airports, near, user: wps.filter((w) => w.type === 'user') });
       const bad = parsed.tokens.filter((t) => t.status === 'notfound' || t.status === 'airway-error');
       if (bad.length) setNote(bad.map((t) => `${t.text}: ${t.note || 'not found'}`).join(' · '));

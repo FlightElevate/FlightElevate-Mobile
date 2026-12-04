@@ -4,6 +4,7 @@ import type { Feature, FeatureCollection, LineString, Point } from 'geojson';
 
 import { courseText, distanceNm, nmText, trueCourse } from '../aviation/navMath';
 import type { Waypoint } from './flightPlan';
+import { arcPoints } from './procedures';
 
 type Pos = [number, number];
 
@@ -33,6 +34,19 @@ export function greatCircle(from: Pos, to: Pos, maxStepNm = 20): Pos[] {
   return pts;
 }
 
+/** One leg's line: the RF arc when the leg is one, else the great circle. */
+export function legLine(a: Waypoint, b: Waypoint): Pos[] {
+  return b.arc ? arcPoints([a.lon, a.lat], [b.lon, b.lat], b.arc.center, b.arc.turn) : greatCircle([a.lon, a.lat], [b.lon, b.lat]);
+}
+
+/** The missed approach as one dashed line (empty without an approach). */
+export function missedLine(missed: readonly Waypoint[] | null | undefined): FeatureCollection<LineString> {
+  const pts = missed ?? [];
+  const coords: Pos[] = [];
+  for (let i = 1; i < pts.length; i++) coords.push(...legLine(pts[i - 1], pts[i]));
+  return { type: 'FeatureCollection', features: coords.length > 1 ? [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: coords } }] : [] };
+}
+
 export type RouteGeo = {
   legs: FeatureCollection<LineString>;
   points: FeatureCollection<Point>;
@@ -50,7 +64,7 @@ export function buildRouteGeo(waypoints: readonly Waypoint[], activeLeg = 0): Ro
   const pointState = (i: number) => (i <= active ? 'past' : i === active + 1 ? 'active' : 'next');
   const points: Feature<Point>[] = waypoints.map((w, i) => ({
     type: 'Feature',
-    properties: { name: w.ident, state: legCount > 0 ? pointState(i) : 'next' },
+    properties: { name: w.limit ? `${w.ident}\n${w.limit}` : w.ident, state: legCount > 0 ? pointState(i) : 'next', proc: w.proc ? 1 : 0 },
     geometry: { type: 'Point', coordinates: [w.lon, w.lat] },
   }));
   const legs: Feature<LineString>[] = [];
@@ -59,8 +73,9 @@ export function buildRouteGeo(waypoints: readonly Waypoint[], activeLeg = 0): Ro
     const b = waypoints[i];
     legs.push({
       type: 'Feature',
-      properties: { from: a.ident, to: b.ident, state: legState(i - 1), label: `${nmText(distanceNm(a.lon, a.lat, b.lon, b.lat))} · ${courseText(trueCourse(a.lon, a.lat, b.lon, b.lat))}T` },
-      geometry: { type: 'LineString', coordinates: greatCircle([a.lon, a.lat], [b.lon, b.lat]) },
+      // Procedure legs are short and many: no distance / course label on them.
+      properties: { from: a.ident, to: b.ident, state: legState(i - 1), label: a.proc && b.proc ? '' : `${nmText(distanceNm(a.lon, a.lat, b.lon, b.lat))} · ${courseText(trueCourse(a.lon, a.lat, b.lon, b.lat))}T` },
+      geometry: { type: 'LineString', coordinates: legLine(a, b) },
     });
   }
   return { legs: { type: 'FeatureCollection', features: legs }, points: { type: 'FeatureCollection', features: points } };
