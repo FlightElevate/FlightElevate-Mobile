@@ -1,0 +1,248 @@
+import { useMemo, useState } from 'react';
+import { Alert, Platform, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
+
+import { useAuth } from '@/modules/auth/AuthContext';
+import { Banner, Body, Button, Card, Field, Heading, Screen, SettingsButton, Title, useColors } from '@/modules/ui';
+import {
+  cancelDownload,
+  downloadRegion,
+  formatBytes,
+  refreshCatalog,
+  regionLevels,
+  removeRegion,
+  useOfflineRegions,
+  type DetailLevel,
+  type Region,
+} from './offlineRegions';
+
+const LEVEL_NAMES: Record<DetailLevel, string> = { standard: 'Standard', detailed: 'Detailed' };
+
+type Downloads = ReturnType<typeof useOfflineRegions>;
+
+function confirmDelete(region: { id: string; name: string }) {
+  const remove = () => removeRegion(region.id);
+  if (Platform.OS === 'web') return remove();
+  Alert.alert(`Delete ${region.name}?`, 'It is removed from this device. You can download it again any time.', [
+    { text: 'Cancel', style: 'cancel' },
+    { text: 'Delete', style: 'destructive', onPress: remove },
+  ]);
+}
+
+/** One region: status and its actions (Download per level, Update, Detailed, Delete). */
+function RegionRow({ region, downloads }: { region: Region; downloads: Downloads }) {
+  const c = useColors();
+  const { catalog, installed, download, outdated } = downloads;
+  const saved = installed[region.id];
+  const active = download?.id === region.id;
+  const busy = !!download;
+  const inCatalog = catalog.some((r) => r.id === region.id);
+  const levels = inCatalog ? regionLevels(region) : [];
+  const upgrade = saved && levels.find((l) => l.level === 'detailed' && saved.level !== 'detailed');
+  const needsUpdate = outdated.includes(region.id);
+
+  let status: string;
+  if (active) {
+    const percent = download.totalBytes > 0 ? Math.round((download.bytesWritten / download.totalBytes) * 100) : 0;
+    status = `Downloading… ${percent}% of ${formatBytes(download.totalBytes)}`;
+  } else if (saved) {
+    status = `Downloaded · ${formatBytes(saved.bytes)}${saved.level === 'detailed' ? ' · Detailed' : ''}${
+      needsUpdate ? ' · update available' : ''
+    }`;
+  } else {
+    status = levels.map((l) => `${levels.length > 1 ? `${LEVEL_NAMES[l.level]} ` : ''}${formatBytes(l.bytes)}`).join(' · ');
+  }
+
+  return (
+    <View style={[styles.row, { borderTopColor: c.border }]}>
+      <View style={styles.rowText}>
+        <Text style={[styles.name, { color: c.text }]}>
+          {saved && !active ? '✓ ' : ''}
+          {region.name}
+        </Text>
+        <Text style={[styles.status, { color: needsUpdate ? c.warning : c.muted }]}>{status}</Text>
+        {active && (
+          <View style={[styles.track, { backgroundColor: c.chip }]}>
+            <View
+              style={[
+                styles.fill,
+                {
+                  backgroundColor: c.accent,
+                  width: `${download.totalBytes > 0 ? Math.min(100, (download.bytesWritten / download.totalBytes) * 100) : 0}%`,
+                },
+              ]}
+            />
+          </View>
+        )}
+      </View>
+      <View style={styles.actions}>
+        {active ? (
+          <Button title="Cancel" variant="secondary" size="small" onPress={cancelDownload} />
+        ) : saved ? (
+          <>
+            {inCatalog && needsUpdate && (
+              <Button title="Update" size="small" disabled={busy} onPress={() => downloadRegion(region, saved.level)} />
+            )}
+            {upgrade && (
+              <Button title="Detailed" variant="secondary" size="small" disabled={busy} onPress={() => downloadRegion(region, 'detailed')} />
+            )}
+            <Button title="Delete" variant="danger" size="small" onPress={() => confirmDelete(region)} />
+          </>
+        ) : (
+          levels.map((l) => (
+            <Button
+              key={l.level}
+              title={levels.length > 1 ? LEVEL_NAMES[l.level] : 'Download'}
+              variant={l.level === 'standard' ? 'primary' : 'secondary'}
+              size="small"
+              disabled={busy}
+              onPress={() => downloadRegion(region, l.level)}
+            />
+          ))
+        )}
+      </View>
+    </View>
+  );
+}
+
+/**
+ * Downloads tab: sectional chart regions (and countries) to save on the device for flying without
+ * signal. The map uses them automatically when there is no signal.
+ */
+export default function DownloadsScreen() {
+  const { user } = useAuth();
+  const downloads = useOfflineRegions();
+  const { catalog, installed, error, loading, outdated, download } = downloads;
+  const [query, setQuery] = useState('');
+
+  const saved = Object.values(installed);
+  const usedBytes = saved.reduce((sum, r) => sum + r.bytes, 0);
+
+  // Downloaded regions stay listed even when the list can't be fetched (offline).
+  const rows: Region[] = useMemo(
+    () => [
+      ...catalog,
+      ...saved
+        .filter((r) => !catalog.some((c) => c.id === r.id))
+        .map((r) => ({ id: r.id, name: r.name, group: r.group, files: [], bbox: r.bbox, maxzoom: r.maxzoom })),
+    ],
+    [catalog, installed], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  const shown = query.trim()
+    ? rows.filter((r) => `${r.name} ${r.group ?? ''}`.toLowerCase().includes(query.trim().toLowerCase()))
+    : rows;
+  const groups = [...new Set(shown.map((r) => r.group ?? 'Other'))];
+
+  if (!user?.can_use_map) {
+    return (
+      <Screen>
+        <Title right={<SettingsButton />}>Downloads</Title>
+        <Card>
+          <Body style={{ fontWeight: '700' }}>Coming soon</Body>
+          <Body muted>Offline sectional charts and maps for flying without signal.</Body>
+        </Card>
+      </Screen>
+    );
+  }
+
+  // One after another, so each finishes (or fails) cleanly before the next starts.
+  const updateAll = async () => {
+    for (const region of catalog.filter((r) => outdated.includes(r.id))) {
+      await downloadRegion(region, installed[region.id]?.level ?? 'standard');
+    }
+  };
+
+  return (
+    <Screen refreshControl={<RefreshControl refreshing={loading && catalog.length > 0} onRefresh={refreshCatalog} />}>
+      <Title right={<SettingsButton />}>Downloads</Title>
+
+      <Card>
+        <Body style={{ fontWeight: '700' }}>
+          {saved.length === 0
+            ? 'No charts downloaded yet'
+            : `${saved.length} ${saved.length === 1 ? 'region' : 'regions'} downloaded · ${formatBytes(usedBytes)}`}
+        </Body>
+        <Body muted>
+          Download the sectional charts you fly in. Each includes the chart and the basemap for its area. Without signal
+          the map switches to them by itself. Keep the app open while a download runs.
+        </Body>
+        {outdated.length > 0 && (
+          <View style={styles.cardAction}>
+            <Button
+              title={`Update ${outdated.length === 1 ? '1 region' : `${outdated.length} regions`}`}
+              size="small"
+              disabled={!!download}
+              onPress={updateAll}
+            />
+          </View>
+        )}
+      </Card>
+
+      {error ? <Banner>{error}</Banner> : null}
+
+      <Field
+        label="Search"
+        placeholder="Chart or country, e.g. Miami"
+        value={query}
+        onChangeText={setQuery}
+        autoCorrect={false}
+        clearButtonMode="while-editing"
+      />
+
+      {rows.length === 0 && (
+        <Card>
+          <Body muted>{loading ? 'Loading the list of charts…' : 'No charts available. Connect to the internet to see the list.'}</Body>
+        </Card>
+      )}
+      {rows.length > 0 && shown.length === 0 && <Body muted>No chart matches “{query}”.</Body>}
+
+      {groups.map((group) => (
+        <View key={group}>
+          <Heading>{group}</Heading>
+          <Card style={styles.list}>
+            {shown
+              .filter((r) => (r.group ?? 'Other') === group)
+              .map((region) => (
+                <RegionRow key={region.id} region={region} downloads={downloads} />
+              ))}
+          </Card>
+        </View>
+      ))}
+
+      {saved.length > 0 && (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() =>
+            Alert.alert('Delete all downloads?', `Frees ${formatBytes(usedBytes)} on this device.`, [
+              { text: 'Cancel', style: 'cancel' },
+              { text: 'Delete all', style: 'destructive', onPress: () => saved.forEach((r) => removeRegion(r.id)) },
+            ])
+          }
+          style={styles.deleteAll}
+        >
+          <Text style={styles.deleteAllText}>Delete all downloads</Text>
+        </Pressable>
+      )}
+    </Screen>
+  );
+}
+
+const styles = StyleSheet.create({
+  list: { paddingVertical: 0 },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    paddingVertical: 12,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  rowText: { flex: 1, gap: 2 },
+  name: { fontSize: 17, fontWeight: '600' },
+  status: { fontSize: 14 },
+  actions: { flexDirection: 'row', gap: 8, alignItems: 'center' },
+  track: { height: 6, borderRadius: 3, overflow: 'hidden', marginTop: 6 },
+  fill: { height: 6, borderRadius: 3 },
+  cardAction: { flexDirection: 'row', justifyContent: 'flex-end', marginTop: 8 },
+  deleteAll: { alignSelf: 'center', paddingVertical: 12 },
+  deleteAllText: { fontSize: 15, fontWeight: '600', color: '#D93025' },
+});

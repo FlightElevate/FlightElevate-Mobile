@@ -9,13 +9,14 @@ import { useColors } from './colors';
 /**
  * Our own bottom tab bar, used where the system tab bar would not sit at the bottom:
  * iPad (iPadOS puts its tab bar at the top) and the web preview. iPhone and Android use the
- * native tab bar (AppTabs.tsx). Same four tabs everywhere.
+ * native tab bar (AppTabs.tsx). Same five tabs everywhere.
  */
 const TABS = [
   { name: 'index', href: '/', label: 'Dashboard', sf: 'chart.bar.fill' },
   { name: 'logbook', href: '/logbook', label: 'Logbook', sf: 'book.fill' },
   { name: 'aircraft', href: '/aircraft', label: 'Aircraft', sf: 'airplane' },
   { name: 'map', href: '/map', label: 'Map', sf: 'map.fill' },
+  { name: 'downloads', href: '/downloads', label: 'Downloads', sf: 'arrow.down.circle.fill' },
 ] as const;
 
 export default function BottomTabBar() {

@@ -1,12 +1,14 @@
-import { MAP_TILES_URL } from '@/config';
+import { Platform } from 'react-native';
+
 import { useAuth } from '@/modules/auth/AuthContext';
-import { Banner, Body, Card, Screen, SettingsButton, Title } from '@/modules/ui';
+import { Body, Card, Screen, SettingsButton, Title } from '@/modules/ui';
+import NativeMap from './NativeMap';
 
 /**
  * Maps, behind the same switch as the website (MAP_ALLOWED_USERS -> can_use_map).
- * While maps are in testing nobody has access, so everyone sees "coming soon".
- * The native map (MapLibre with the website's tiles and the backend's airport, TFR and weather
- * data) is the next step; it needs a development build because Expo Go has no map engine.
+ * Users without access see "coming soon". Users with access get the MapLibre map with the
+ * website's world basemap and FAA sectional charts from R2 (see mapStyle.ts).
+ * Needs a development build (`npx expo run:ios`); Expo Go has no map engine.
  */
 export default function MapScreen() {
   const { user } = useAuth();
@@ -23,11 +25,14 @@ export default function MapScreen() {
     );
   }
 
-  return (
-    <Screen>
-      <Title right={<SettingsButton />}>Map</Title>
-      <Banner tone="info">You have early access. The map screen is being built.</Banner>
-      <Body muted>Tiles: {MAP_TILES_URL}</Body>
-    </Screen>
-  );
+  if (Platform.OS === 'web') {
+    return (
+      <Screen>
+        <Title right={<SettingsButton />}>Map</Title>
+        <NativeMap />
+      </Screen>
+    );
+  }
+
+  return <NativeMap />;
 }

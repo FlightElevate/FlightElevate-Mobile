@@ -1,0 +1,114 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useEffect, useState } from 'react';
+
+import { BASEMAP_LAYERS } from './mapStyle';
+
+/**
+ * Map filters, matching the website's layers panel: aviation layers (saved on the phone for
+ * offline use) and the basemap. Live weather and TFRs are not in the app yet.
+ */
+export type AviationFilterKey = 'airports' | 'airspace' | 'sua' | 'navaids';
+
+export type FilterKey =
+  | AviationFilterKey
+  | 'sectional'
+  | 'airfields'
+  | 'roads'
+  | 'places'
+  | 'water'
+  | 'landcover'
+  | 'buildings'
+  | 'boundaries';
+
+export type Filters = Record<FilterKey, boolean> & {
+  sectionalOpacity: number;
+  /** Use downloaded country maps even when online (saves data; blank outside them). */
+  preferDownloaded: boolean;
+};
+
+export const AVIATION_ROWS: { key: AviationFilterKey; label: string }[] = [
+  { key: 'airports', label: 'Airports' },
+  { key: 'airspace', label: 'Airspace B/C/D/E' },
+  { key: 'sua', label: 'Special use airspace' },
+  { key: 'navaids', label: 'Navaids' },
+];
+
+export const FILTER_ROWS: { key: FilterKey; label: string }[] = [
+  { key: 'sectional', label: 'Sectional chart (FAA)' },
+  { key: 'airfields', label: 'Airfield outlines' },
+  { key: 'roads', label: 'Roads and railways' },
+  { key: 'places', label: 'Towns and place names' },
+  { key: 'water', label: 'Water' },
+  { key: 'landcover', label: 'Land cover and parks' },
+  { key: 'buildings', label: 'Buildings' },
+  { key: 'boundaries', label: 'Borders' },
+];
+
+/** Not in the app yet; listed so people know they are coming. */
+export const COMING_SOON = ['TFRs (live)', 'METAR flight category', 'Radar (US NEXRAD)'];
+
+export const SECTIONAL_OPACITIES = [0.25, 0.5, 0.75, 1];
+
+// Same defaults as the website.
+const DEFAULTS: Filters = {
+  airports: true,
+  airspace: true,
+  sua: true,
+  navaids: true,
+  sectional: false,
+  sectionalOpacity: 1,
+  preferDownloaded: false,
+  airfields: true,
+  roads: true,
+  places: true,
+  water: true,
+  landcover: true,
+  buildings: true,
+  boundaries: true,
+};
+
+// Same rules the website uses to group the basemap's layers.
+const AIRFIELD_LAYERS = ['landuse_aerodrome', 'landuse_runway', 'roads_runway', 'roads_taxiway'];
+const startsWithAny = (id: string, prefixes: string[]) => prefixes.some((p) => id.startsWith(p));
+
+/** Which basemap filter a layer belongs to (by its basemap id, without any "@country"). */
+export function filterForLayer(id: string): FilterKey | null {
+  if (AIRFIELD_LAYERS.includes(id)) return 'airfields';
+  if (id.startsWith('roads_')) return 'roads';
+  if (startsWithAny(id, ['places_', 'earth_label', 'address_label', 'pois'])) return 'places';
+  if (id.startsWith('water')) return 'water';
+  if (id === 'landcover' || id.startsWith('landuse_')) return 'landcover';
+  if (id === 'buildings') return 'buildings';
+  if (id.startsWith('boundaries')) return 'boundaries';
+  return null;
+}
+
+/** Basemap layers that a filter can hide, each with the filter it belongs to. */
+export const FILTERABLE_LAYERS = BASEMAP_LAYERS.flatMap((layer) => {
+  const filter = filterForLayer(layer.id);
+  return filter ? [{ layer, filter }] : [];
+});
+
+const STORAGE_KEY = 'map.filters.v1';
+
+/** Filter choices, remembered on the device between app launches. */
+export function useMapFilters() {
+  const [filters, setFilters] = useState<Filters>(DEFAULTS);
+
+  useEffect(() => {
+    AsyncStorage.getItem(STORAGE_KEY)
+      .then((saved) => saved && setFilters({ ...DEFAULTS, ...JSON.parse(saved) }))
+      .catch(() => {});
+  }, []);
+
+  const update = (change: Partial<Filters>) =>
+    setFilters((current) => {
+      const next = { ...current, ...change };
+      AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(next)).catch(() => {});
+      return next;
+    });
+
+  const reset = () => update(DEFAULTS);
+
+  return { filters, update, reset };
+}

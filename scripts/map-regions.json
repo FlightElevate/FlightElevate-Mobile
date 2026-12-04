@@ -1,0 +1,677 @@
+{
+ "note": "Regions for the app's Offline maps. Sectional areas from FlightElevate-FrontEnd docs/map/regions/sectional-neatlines.json (10-29-2026 edition; Puerto Rico from sectionals.geojson). Edit freely: add countries, or split big ones into states (same group). bbox = [west, south, east, north].",
+ "regions": [
+  {
+   "id": "sec-albuquerque",
+   "name": "Albuquerque",
+   "group": "Sectional charts \u00b7 Lower 48",
+   "bbox": [
+    -109.0,
+    32.0,
+    -101.9333,
+    36.2875
+   ],
+   "sectional": true
+  },
+  {
+   "id": "sec-atlanta",
+   "name": "Atlanta",
+   "group": "Sectional charts \u00b7 Lower 48",
+   "bbox": [
+    -88.0,
+    32.0,
+    -80.9333,
+    36.2531
+   ],
+   "sectional": true
+  },
+  {
+   "id": "sec-billings",
+   "name": "Billings",
+   "group": "Sectional charts \u00b7 Lower 48",
+   "bbox": [
+    -109.0,
+    44.5,
+    -100.2671,
+    49.0986
+   ],
+   "sectional": true
+  },
+  {
+   "id": "sec-brownsville",
+   "name": "Brownsville",
+   "group": "Sectional charts \u00b7 Lower 48",
+   "bbox": [
+    -103.0,
+    24.0,
+    -96.6833,
+    28.2749
+   ],
+   "sectional": true
+  },
+  {
+   "id": "sec-charlotte",
+   "name": "Charlotte",
+   "group": "Sectional charts \u00b7 Lower 48",
+   "bbox": [
+    -82.0,
+    32.0,
+    -75.0,
+    36.2867
+   ],
+   "sectional": true
+  },
+  {
+   "id": "sec-cheyenne",
+   "name": "Cheyenne",
+   "group": "Sectional charts \u00b7 Lower 48",
+   "bbox": [
+    -109.0,
+    40.0,
+    -100.6175,
+    44.6087
+   ],
+   "sectional": true
+  },
+  {
+   "id": "sec-chicago",
+   "name": "Chicago",
+   "group": "Sectional charts \u00b7 Lower 48",
+   "bbox": [
+    -93.0,
+    40.0,
+    -84.6186,
+    44.2713
+   ],
+   "sectional": true
+  },
+  {
+   "id": "sec-cincinnati",
+   "name": "Cincinnati",
+   "group": "Sectional charts \u00b7 Lower 48",
+   "bbox": [
+    -85.0,
+    36.0,
+    -77.8833,
+    40.2937
+   ],
+   "sectional": true
+  },
+  {
+   "id": "sec-dallas-ft-worth",
+   "name": "Dallas-Ft Worth",
+   "group": "Sectional charts \u00b7 Lower 48",
+   "bbox": [
+    -102.0,
+    32.0,
+    -94.7655,
+    36.2811
+   ],
+   "sectional": true
+  },
+  {
+   "id": "sec-denver",
+   "name": "Denver",
+   "group": "Sectional charts \u00b7 Lower 48",
+   "bbox": [
+    -111.0,
+    35.6167,
+    -103.7099,
+    40.1255
+   ],
+   "sectional": true
+  },
+  {
+   "id": "sec-detroit",
+   "name": "Detroit",
+   "group": "Sectional charts \u00b7 Lower 48",
+   "bbox": [
+    -85.0,
+    40.0,
+    -76.6387,
+    44.3
+   ],
+   "sectional": true
+  },
+  {
+   "id": "sec-el-paso",
+   "name": "El Paso",
+   "group": "Sectional charts \u00b7 Lower 48",
+   "bbox": [
+    -109.0,
+    28.0,
+    -102.55,
+    32.2723
+   ],
+   "sectional": true
+  },
+  {
+   "id": "sec-great-falls",
+   "name": "Great Falls",
+   "group": "Sectional charts \u00b7 Lower 48",
+   "bbox": [
+    -117.0,
+    44.5,
+    -108.2666,
+    49.0926
+   ],
+   "sectional": true
+  },
+  {
+   "id": "sec-green-bay",
+   "name": "Green Bay",
+   "group": "Sectional charts \u00b7 Lower 48",
+   "bbox": [
+    -93.0,
+    44.0,
+    -84.3142,
+    48.4226
+   ],
+   "sectional": true
+  },
+  {
+   "id": "sec-halifax",
+   "name": "Halifax",
+   "group": "Sectional charts \u00b7 Lower 48",
+   "bbox": [
+    -69.0,
+    44.0,
+    -60.8514,
+    48.2938
+   ],
+   "sectional": true
+  },
+  {
+   "id": "sec-houston",
+   "name": "Houston",
+   "group": "Sectional charts \u00b7 Lower 48",
+   "bbox": [
+    -97.0,
+    28.0,
+    -90.5667,
+    32.2747
+   ],
+   "sectional": true
+  },
+  {
+   "id": "sec-jacksonville",
+   "name": "Jacksonville",
+   "group": "Sectional charts \u00b7 Lower 48",
+   "bbox": [
+    -85.0,
+    28.0,
+    -78.55,
+    32.277
+   ],
+   "sectional": true
+  },
+  {
+   "id": "sec-kansas-city",
+   "name": "Kansas City",
+   "group": "Sectional charts \u00b7 Lower 48",
+   "bbox": [
+    -97.0,
+    36.0,
+    -89.8833,
+    40.2863
+   ],
+   "sectional": true
+  },
+  {
+   "id": "sec-klamath-falls",
+   "name": "Klamath Falls",
+   "group": "Sectional charts \u00b7 Lower 48",
+   "bbox": [
+    -125.0,
+    40.0,
+    -116.6244,
+    44.6103
+   ],
+   "sectional": true
+  },
+  {
+   "id": "sec-lake-huron",
+   "name": "Lake Huron",
+   "group": "Sectional charts \u00b7 Lower 48",
+   "bbox": [
+    -85.0,
+    44.0,
+    -76.3276,
+    48.3025
+   ],
+   "sectional": true
+  },
+  {
+   "id": "sec-las-vegas",
+   "name": "Las Vegas",
+   "group": "Sectional charts \u00b7 Lower 48",
+   "bbox": [
+    -118.0,
+    35.6333,
+    -110.8667,
+    40.1207
+   ],
+   "sectional": true
+  },
+  {
+   "id": "sec-los-angeles",
+   "name": "Los Angeles",
+   "group": "Sectional charts \u00b7 Lower 48",
+   "bbox": [
+    -121.55,
+    32.0,
+    -114.5087,
+    36.1385
+   ],
+   "sectional": true
+  },
+  {
+   "id": "sec-memphis",
+   "name": "Memphis",
+   "group": "Sectional charts \u00b7 Lower 48",
+   "bbox": [
+    -95.0,
+    32.0,
+    -87.9333,
+    36.2934
+   ],
+   "sectional": true
+  },
+  {
+   "id": "sec-miami",
+   "name": "Miami",
+   "group": "Sectional charts \u00b7 Lower 48",
+   "bbox": [
+    -83.0,
+    24.0,
+    -76.45,
+    28.1427
+   ],
+   "sectional": true
+  },
+  {
+   "id": "sec-montreal",
+   "name": "Montreal",
+   "group": "Sectional charts \u00b7 Lower 48",
+   "bbox": [
+    -77.0,
+    44.0,
+    -68.3119,
+    48.2151
+   ],
+   "sectional": true
+  },
+  {
+   "id": "sec-new-orleans",
+   "name": "New Orleans",
+   "group": "Sectional charts \u00b7 Lower 48",
+   "bbox": [
+    -91.0,
+    28.0,
+    -84.55,
+    32.2682
+   ],
+   "sectional": true
+  },
+  {
+   "id": "sec-new-york",
+   "name": "New York",
+   "group": "Sectional charts \u00b7 Lower 48",
+   "bbox": [
+    -77.0,
+    40.0,
+    -68.6503,
+    44.2942
+   ],
+   "sectional": true
+  },
+  {
+   "id": "sec-omaha",
+   "name": "Omaha",
+   "group": "Sectional charts \u00b7 Lower 48",
+   "bbox": [
+    -101.0,
+    40.0,
+    -92.6212,
+    44.6158
+   ],
+   "sectional": true
+  },
+  {
+   "id": "sec-phoenix",
+   "name": "Phoenix",
+   "group": "Sectional charts \u00b7 Lower 48",
+   "bbox": [
+    -116.0,
+    31.3167,
+    -108.7246,
+    35.7384
+   ],
+   "sectional": true
+  },
+  {
+   "id": "sec-salt-lake-city",
+   "name": "Salt Lake City",
+   "group": "Sectional charts \u00b7 Lower 48",
+   "bbox": [
+    -117.0,
+    40.0,
+    -108.6185,
+    44.6048
+   ],
+   "sectional": true
+  },
+  {
+   "id": "sec-san-antonio",
+   "name": "San Antonio",
+   "group": "Sectional charts \u00b7 Lower 48",
+   "bbox": [
+    -103.0,
+    28.0,
+    -96.5,
+    32.2748
+   ],
+   "sectional": true
+  },
+  {
+   "id": "sec-san-francisco",
+   "name": "San Francisco",
+   "group": "Sectional charts \u00b7 Lower 48",
+   "bbox": [
+    -125.0,
+    36.0,
+    -117.8167,
+    40.2535
+   ],
+   "sectional": true
+  },
+  {
+   "id": "sec-seattle",
+   "name": "Seattle",
+   "group": "Sectional charts \u00b7 Lower 48",
+   "bbox": [
+    -125.0,
+    44.5,
+    -116.2665,
+    49.0945
+   ],
+   "sectional": true
+  },
+  {
+   "id": "sec-st-louis",
+   "name": "St Louis",
+   "group": "Sectional charts \u00b7 Lower 48",
+   "bbox": [
+    -91.0,
+    36.0,
+    -83.7406,
+    40.2999
+   ],
+   "sectional": true
+  },
+  {
+   "id": "sec-twin-cities",
+   "name": "Twin Cities",
+   "group": "Sectional charts \u00b7 Lower 48",
+   "bbox": [
+    -101.0,
+    44.5,
+    -92.2636,
+    49.1053
+   ],
+   "sectional": true
+  },
+  {
+   "id": "sec-washington",
+   "name": "Washington",
+   "group": "Sectional charts \u00b7 Lower 48",
+   "bbox": [
+    -79.0,
+    36.0,
+    -71.6512,
+    40.211
+   ],
+   "sectional": true
+  },
+  {
+   "id": "sec-wichita",
+   "name": "Wichita",
+   "group": "Sectional charts \u00b7 Lower 48",
+   "bbox": [
+    -104.0,
+    36.0,
+    -96.6256,
+    40.25
+   ],
+   "sectional": true
+  },
+  {
+   "id": "sec-anchorage",
+   "name": "Anchorage",
+   "group": "Sectional charts \u00b7 Alaska",
+   "bbox": [
+    -151.5,
+    60.0,
+    -139.3457,
+    64.2866
+   ],
+   "sectional": true
+  },
+  {
+   "id": "sec-bethel",
+   "name": "Bethel",
+   "group": "Sectional charts \u00b7 Alaska",
+   "bbox": [
+    -173.0,
+    59.7,
+    -160.3152,
+    64.2884
+   ],
+   "sectional": true
+  },
+  {
+   "id": "sec-cape-lisburne",
+   "name": "Cape Lisburne",
+   "group": "Sectional charts \u00b7 Alaska",
+   "bbox": [
+    -171.5,
+    68.0,
+    -154.9301,
+    72.2935
+   ],
+   "sectional": true
+  },
+  {
+   "id": "sec-cold-bay",
+   "name": "Cold Bay",
+   "group": "Sectional charts \u00b7 Alaska",
+   "bbox": [
+    -164.0,
+    53.9333,
+    -154.0825,
+    56.2572
+   ],
+   "sectional": true
+  },
+  {
+   "id": "sec-dawson",
+   "name": "Dawson",
+   "group": "Sectional charts \u00b7 Alaska",
+   "bbox": [
+    -145.0,
+    64.0,
+    -135.3536,
+    68.3026
+   ],
+   "sectional": true
+  },
+  {
+   "id": "sec-dutch-harbor",
+   "name": "Dutch Harbor",
+   "group": "Sectional charts \u00b7 Alaska",
+   "bbox": [
+    -173.0,
+    52.0,
+    -163.0764,
+    56.2542
+   ],
+   "sectional": true
+  },
+  {
+   "id": "sec-fairbanks",
+   "name": "Fairbanks",
+   "group": "Sectional charts \u00b7 Alaska",
+   "bbox": [
+    -158.0,
+    64.0,
+    -143.6996,
+    68.3121
+   ],
+   "sectional": true
+  },
+  {
+   "id": "sec-juneau",
+   "name": "Juneau",
+   "group": "Sectional charts \u00b7 Alaska",
+   "bbox": [
+    -141.0,
+    56.0,
+    -129.7026,
+    60.2869
+   ],
+   "sectional": true
+  },
+  {
+   "id": "sec-ketchikan",
+   "name": "Ketchikan",
+   "group": "Sectional charts \u00b7 Alaska",
+   "bbox": [
+    -139.0,
+    52.0,
+    -129.2396,
+    56.2543
+   ],
+   "sectional": true
+  },
+  {
+   "id": "sec-kodiak",
+   "name": "Kodiak",
+   "group": "Sectional charts \u00b7 Alaska",
+   "bbox": [
+    -162.0,
+    56.0,
+    -150.6961,
+    60.2827
+   ],
+   "sectional": true
+  },
+  {
+   "id": "sec-mcgrath",
+   "name": "McGrath",
+   "group": "Sectional charts \u00b7 Alaska",
+   "bbox": [
+    -162.0,
+    60.0,
+    -149.8926,
+    64.2676
+   ],
+   "sectional": true
+  },
+  {
+   "id": "sec-nome",
+   "name": "Nome",
+   "group": "Sectional charts \u00b7 Alaska",
+   "bbox": [
+    -171.5,
+    64.0,
+    -156.6383,
+    68.3087
+   ],
+   "sectional": true
+  },
+  {
+   "id": "sec-point-barrow",
+   "name": "Point Barrow",
+   "group": "Sectional charts \u00b7 Alaska",
+   "bbox": [
+    -157.0,
+    68.0,
+    -139.1262,
+    72.3428
+   ],
+   "sectional": true
+  },
+  {
+   "id": "sec-seward",
+   "name": "Seward",
+   "group": "Sectional charts \u00b7 Alaska",
+   "bbox": [
+    -152.45,
+    59.25,
+    -139.9494,
+    61.5981
+   ],
+   "sectional": true
+  },
+  {
+   "id": "sec-hawaiian-islands",
+   "name": "Hawaiian Islands",
+   "group": "Sectional charts \u00b7 Hawaii and Caribbean",
+   "bbox": [
+    -160.8969,
+    18.4145,
+    -154.1552,
+    23.5761
+   ],
+   "sectional": true
+  },
+  {
+   "id": "sec-puerto-rico",
+   "name": "Puerto Rico and Virgin Islands",
+   "group": "Sectional charts \u00b7 Hawaii and Caribbean",
+   "bbox": [
+    -67.513,
+    17.681,
+    -65.39,
+    18.757
+   ],
+   "sectional": true
+  },
+  {
+   "id": "ca",
+   "name": "Canada",
+   "group": "Countries",
+   "bbox": [
+    -141.1,
+    41.6,
+    -52.6,
+    70.0
+   ],
+   "sectional": false
+  },
+  {
+   "id": "mx",
+   "name": "Mexico",
+   "group": "Countries",
+   "bbox": [
+    -118.5,
+    14.5,
+    -86.7,
+    32.8
+   ],
+   "sectional": false
+  },
+  {
+   "id": "bs",
+   "name": "Bahamas",
+   "group": "Countries",
+   "bbox": [
+    -79.5,
+    20.9,
+    -72.7,
+    27.3
+   ],
+   "sectional": false
+  }
+ ]
+}

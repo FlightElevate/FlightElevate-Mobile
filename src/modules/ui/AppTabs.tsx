@@ -1,5 +1,5 @@
 /**
- * Tab bar. Dashboard, Logbook, Aircraft, Map (Settings is the gear at the top right).
+ * Tab bar. Dashboard, Logbook, Aircraft, Map, Downloads (Settings is the gear at the top right).
  * iPhone and Android: the native tab bar at the bottom. iPad: iPadOS would put the
  * native bar at the top, so it uses our own bottom bar instead (BottomTabBar), as does the web.
  */
@@ -27,6 +27,10 @@ export default function AppTabs() {
       <NativeTabs.Trigger name="map">
         <NativeTabs.Trigger.Label>Map</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon sf="map.fill" md="map" />
+      </NativeTabs.Trigger>
+      <NativeTabs.Trigger name="downloads">
+        <NativeTabs.Trigger.Label>Downloads</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Icon sf="arrow.down.circle.fill" md="download" />
       </NativeTabs.Trigger>
     </NativeTabs>
   );
