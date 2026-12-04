@@ -135,13 +135,37 @@ function subscribe(listener: () => void) {
   return () => listeners.delete(listener);
 }
 
+/**
+ * iOS moves the app's Documents folder (a new container id) on reinstall and on some updates,
+ * so saved absolute paths go stale. Rebuild each file's path from the current folder, and drop
+ * a region whose files are really gone.
+ */
+function relocate(saved: Record<string, InstalledRegion>): Record<string, InstalledRegion> {
+  const out: Record<string, InstalledRegion> = {};
+  for (const region of Object.values(saved)) {
+    const files: InstalledRegion['files'] = {};
+    let complete = true;
+    for (const [kind, uri] of Object.entries(region.files) as [RegionFileKind, string | undefined][]) {
+      if (!uri) continue;
+      const file = new File(root(), region.id, uri.split('/').pop() ?? '');
+      if (file.exists) files[kind] = file.uri;
+      else complete = false;
+    }
+    if (complete && Object.keys(files).length) out[region.id] = { ...region, files };
+  }
+  if (Object.keys(out).length !== Object.keys(saved).length || JSON.stringify(out) !== JSON.stringify(saved)) {
+    writeJSON(installedFile(), out);
+  }
+  return out;
+}
+
 async function init() {
   try {
     root().create({ intermediates: true, idempotent: true });
   } catch {
     // Already exists.
   }
-  const saved = await readJSON<Record<string, InstalledRegion>>(installedFile(), {});
+  const saved = relocate(await readJSON<Record<string, InstalledRegion>>(installedFile(), {}));
   const cached = await readJSON<Catalog | null>(catalogFile(), null);
   setState({
     installed: saved,

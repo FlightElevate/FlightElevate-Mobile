@@ -30,7 +30,79 @@ const labelLayout = (field: unknown, size = 11) => ({
 });
 const labelPaint = (color: string) => ({ 'text-color': color, 'text-halo-color': C.halo, 'text-halo-width': 1.5 });
 
-type Props = { data: AviationUris; airports: boolean; airspace: boolean; sua: boolean; navaids: boolean };
+type Props = {
+  data: AviationUris;
+  airports: boolean;
+  airspace: boolean;
+  sua: boolean;
+  navaids: boolean;
+  airwaysLow: boolean;
+  airwaysHigh: boolean;
+  fixes: boolean;
+};
+
+// Airways like IFR enroute charts (same colours as the website): conventional routes solid,
+// RNAV (T and Q) dashed, ident (and MEA from zoom 8) along the line.
+const AWY = { low: '#3d6f8e', high: '#2e7d4f' };
+const FIX = '#3d4a5c';
+const awyWidth = ['interpolate', ['linear'], ['zoom'], 5, 0.6, 9, 1.4, 12, 2];
+
+function AirwayLevel({ level, minzoom, visible }: { level: 'low' | 'high'; minzoom: number; visible: boolean }) {
+  const color = AWY[level];
+  const base = ['==', ['get', level], true];
+  return (
+    <>
+      <Layer
+        id={`fe-airways-${level}-line`}
+        type="line"
+        minzoom={minzoom}
+        filter={['all', base, ['!=', ['get', 'rnav'], true]] as never}
+        layout={{ visibility: vis(visible) }}
+        paint={{ 'line-color': color, 'line-width': awyWidth as never, 'line-opacity': 0.85 }}
+      />
+      <Layer
+        id={`fe-airways-${level}-rnav`}
+        type="line"
+        minzoom={minzoom}
+        filter={['all', base, ['==', ['get', 'rnav'], true]] as never}
+        layout={{ visibility: vis(visible) }}
+        paint={{ 'line-color': color, 'line-width': awyWidth as never, 'line-opacity': 0.85, 'line-dasharray': [4, 2] }}
+      />
+      <Layer
+        id={`fe-airways-${level}-label`}
+        type="symbol"
+        minzoom={minzoom + 2}
+        filter={base as never}
+        layout={
+          {
+            'symbol-placement': 'line',
+            'symbol-spacing': 320,
+            'text-field': [
+              'step',
+              ['zoom'],
+              ['get', 'ident'],
+              8,
+              ['case', ['!=', ['get', 'mea'], ''], ['concat', ['get', 'ident'], '  ', ['get', 'mea']], ['get', 'ident']],
+            ],
+            'text-font': ['Noto Sans Medium'],
+            'text-size': 10.5,
+            'text-rotation-alignment': 'map',
+            'text-keep-upright': true,
+            visibility: vis(visible),
+          } as never
+        }
+        paint={labelPaint(color)}
+      />
+    </>
+  );
+}
+
+// Fixes follow the airways shown (low, high or all enroute); terminal-only fixes from zoom 11.
+function fixFilter(low: boolean, high: boolean) {
+  const enroute =
+    low && !high ? ['==', ['get', 'low'], true] : high && !low ? ['==', ['get', 'high'], true] : ['==', ['get', 'enroute'], true];
+  return ['any', enroute, ['>=', ['zoom'], 11]];
+}
 
 /**
  * Airports, airspace B/C/D/E, special use airspace and navaids, drawn from the files saved on the
@@ -113,6 +185,39 @@ export default memo(function AviationLayers({ data, ...show }: Props) {
             minzoom={7}
             layout={{ ...labelLayout(['get', 'name']), visibility: vis(show.sua) } as never}
             paint={labelPaint(C.sua)}
+          />
+        </GeoJSONSource>
+      )}
+
+      {data.airways && (
+        <GeoJSONSource key={`airways-${data.airways.version}`} id="fe-airways" data={data.airways.uri} maxzoom={12}>
+          <AirwayLevel level="low" minzoom={6} visible={show.airwaysLow} />
+          <AirwayLevel level="high" minzoom={4} visible={show.airwaysHigh} />
+        </GeoJSONSource>
+      )}
+
+      {data.fixes && (
+        <GeoJSONSource key={`fixes-${data.fixes.version}`} id="fe-fixes" data={data.fixes.uri} maxzoom={12}>
+          <Layer
+            id="fe-fixes-point"
+            type="circle"
+            minzoom={8}
+            filter={fixFilter(show.airwaysLow, show.airwaysHigh) as never}
+            layout={{ visibility: vis(show.fixes) }}
+            paint={{
+              'circle-radius': ['interpolate', ['linear'], ['zoom'], 8, 2.2, 12, 4] as never,
+              'circle-color': ['case', ['==', ['get', 'compulsory'], true], FIX, C.halo] as never,
+              'circle-stroke-color': FIX,
+              'circle-stroke-width': 1.2,
+            }}
+          />
+          <Layer
+            id="fe-fixes-label"
+            type="symbol"
+            minzoom={9}
+            filter={fixFilter(show.airwaysLow, show.airwaysHigh) as never}
+            layout={{ ...labelLayout(['get', 'ident'], 9.5), 'text-offset': [0, 0.9], 'text-anchor': 'top', visibility: vis(show.fixes) } as never}
+            paint={labelPaint(FIX)}
           />
         </GeoJSONSource>
       )}

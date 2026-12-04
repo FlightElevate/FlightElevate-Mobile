@@ -1,0 +1,303 @@
+// Flight plan: the data model and the engine that works it out (port of the website's flightPlan.js).
+//
+// The plan is one ordered list of waypoints (first = departure, last = destination) plus the route
+// text the pilot typed ("KIND KMQJ V24 KCMH"). Typing a route text replaces the waypoints with what
+// the parser found (airways expanded); editing the waypoints (add, remove, reorder, map taps)
+// rewrites the route text from their identifiers.
+//
+// When an input is missing the matching outputs are null, never guessed.
+// For planning reference only. Not for navigation.
+import { distanceNm, trueCourse } from '../aviation/navMath';
+import type { FuelInputsRaw } from './fuel';
+import { groundSpeed, windCorrection, type AircraftInput, type Wind } from './profile';
+
+export type { AircraftInput, Wind } from './profile';
+
+// Same version number as the website's saved plans, so a plan saved on the server opens on either.
+export const PLAN_VERSION = 1;
+export const WAYPOINT_TYPES = ['airport', 'navaid', 'fix', 'user'] as const;
+export type WaypointType = (typeof WAYPOINT_TYPES)[number];
+
+export type Waypoint = {
+  type: WaypointType;
+  ident: string;
+  name: string;
+  /** Airport size (L/M/S/W) or navaid type (VOR, NDB...). */
+  kind?: string;
+  /** Navaid frequency. */
+  freq?: string;
+  iata?: string;
+  lon: number;
+  lat: number;
+  /** Field elevation, ft (airports). */
+  elevation?: number | null;
+  /** Altitude for the leg that ends here, ft; overrides the cruise altitude. */
+  altFt?: number | null;
+  /** Magnetic variation, degrees, east positive. */
+  magvar?: number | null;
+};
+
+export type FlightPlanState = {
+  version: number;
+  /** Set when the plan was saved under a name. */
+  id?: string;
+  serverId?: number | string;
+  name: string;
+  /** What the pilot typed, or the waypoint idents after an edit. */
+  route: string;
+  /** Departure first, destination last. */
+  waypoints: Waypoint[];
+  alternates: Waypoint[];
+  /** The leg being flown (0 = first). Legs before it are flown, after it still ahead. */
+  activeLeg: number;
+  aircraft: AircraftInput;
+  cruiseAltFt: number | null;
+  fuel?: FuelInputsRaw;
+};
+
+export function emptyPlan(tas = 110): FlightPlanState {
+  return { version: PLAN_VERSION, name: '', route: '', waypoints: [], alternates: [], activeLeg: 0, aircraft: { tas, fuelBurnGph: null }, cruiseAltFt: null };
+}
+
+type AirportLike = { ident: string; iata?: string | null; name?: string; kind?: string; lon: number; lat: number; elevation?: number | null };
+
+export function waypointFromAirport(a: AirportLike): Waypoint {
+  return { type: 'airport', ident: a.ident, iata: a.iata || '', name: a.name || '', kind: a.kind, lon: a.lon, lat: a.lat, elevation: a.elevation ?? null };
+}
+
+const isWaypoint = (w: unknown): w is Waypoint => {
+  const x = w as Partial<Waypoint> | null;
+  return !!x && typeof x === 'object' && Number.isFinite(x.lon) && Number.isFinite(x.lat);
+};
+const cleanWaypoint = (w: Waypoint): Waypoint => ({ ...w, ident: String(w.ident ?? ''), name: String(w.name ?? ''), type: WAYPOINT_TYPES.includes(w.type) ? w.type : 'user' });
+
+const words = (route: string): string[] => String(route || '').split(/\s+/).filter(Boolean);
+
+// Saved JSON -> plan. Unknown or broken input gives an empty plan. Also reads the website's format
+// (from / to as separate airports and a route that holds only what is between them).
+export function parsePlan(raw: unknown): FlightPlanState {
+  try {
+    const parsed = (typeof raw === 'string' ? JSON.parse(raw) : raw) as (Partial<FlightPlanState> & { from?: Waypoint | null; to?: Waypoint | null }) | null;
+    if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.waypoints)) return emptyPlan();
+    const { from, to, ...p } = parsed;
+    const base = emptyPlan();
+    const waypoints = p.waypoints!.filter(isWaypoint).map(cleanWaypoint);
+    const alternates = Array.isArray(p.alternates) ? p.alternates.filter(isWaypoint).map(cleanWaypoint) : [];
+    const websiteFormat = from !== undefined || to !== undefined;
+    const route =
+      typeof p.route === 'string' && !websiteFormat
+        ? p.route
+        : [from?.ident, ...words(typeof p.route === 'string' ? p.route : waypoints.slice(1, -1).map((w) => w.ident).join(' ')), to?.ident].filter(Boolean).join(' ');
+    return {
+      ...base,
+      ...p,
+      version: PLAN_VERSION,
+      name: typeof p.name === 'string' ? p.name : '',
+      route,
+      waypoints,
+      alternates,
+      activeLeg: Math.max(0, Math.floor(Number(p.activeLeg) || 0)),
+      aircraft: { ...base.aircraft, ...(p.aircraft || {}) },
+      cruiseAltFt: Number(p.cruiseAltFt) > 0 ? Number(p.cruiseAltFt) : null,
+    };
+  } catch {
+    return emptyPlan();
+  }
+}
+
+export const serializePlan = (plan: FlightPlanState): string => JSON.stringify(plan);
+
+/** AsyncStorage keys: the current plan, and the named flights saved on this device. */
+export const PLAN_STORAGE_KEY = 'fe.map.route';
+export const FLIGHTS_STORAGE_KEY = 'fe.map.flights';
+
+export type SavedFlight = { id: string; name: string; savedAt: string; plan: FlightPlanState };
+
+export function parseFlights(raw: string | null): SavedFlight[] {
+  try {
+    const list = JSON.parse(raw || '[]') as unknown;
+    if (!Array.isArray(list)) return [];
+    return list
+      .filter((f): f is SavedFlight => !!f && typeof f === 'object' && typeof (f as SavedFlight).id === 'string' && !!(f as SavedFlight).plan)
+      .map((f) => ({ ...f, plan: parsePlan(f.plan) }));
+  } catch {
+    return [];
+  }
+}
+
+/* ---------- Editing the waypoint list ---------- */
+
+/** Replace the waypoints (keeps everything else), rewriting the route text from their identifiers. */
+export function withWaypoints(plan: FlightPlanState, waypoints: Waypoint[]): FlightPlanState {
+  const legs = Math.max(0, waypoints.length - 1);
+  return { ...plan, waypoints, route: waypoints.map((w) => w.ident).filter(Boolean).join(' '), activeLeg: Math.min(plan.activeLeg, Math.max(0, legs - 1)) };
+}
+
+/** Replace the waypoints and the route text together (what the route parser found). */
+export function withParsedRoute(plan: FlightPlanState, route: string, waypoints: Waypoint[]): FlightPlanState {
+  return { ...plan, route, waypoints, activeLeg: 0 };
+}
+
+export function removeWaypoint(plan: FlightPlanState, index: number): FlightPlanState {
+  return withWaypoints(plan, plan.waypoints.filter((_, i) => i !== index));
+}
+
+/** Move a waypoint up (-1) or down (+1). */
+export function moveWaypoint(plan: FlightPlanState, index: number, delta: -1 | 1): FlightPlanState {
+  const j = index + delta;
+  if (j < 0 || j >= plan.waypoints.length || index < 0 || index >= plan.waypoints.length) return plan;
+  const list = [...plan.waypoints];
+  [list[index], list[j]] = [list[j], list[index]];
+  return withWaypoints(plan, list);
+}
+
+export function insertWaypoint(plan: FlightPlanState, index: number, wp: Waypoint): FlightPlanState {
+  const list = [...plan.waypoints];
+  list.splice(Math.min(Math.max(0, index), list.length), 0, wp);
+  return withWaypoints(plan, list);
+}
+
+export function reverseRoute(plan: FlightPlanState): FlightPlanState {
+  return { ...withWaypoints(plan, [...plan.waypoints].reverse()), activeLeg: 0 };
+}
+
+/** A new empty plan that keeps the aircraft's numbers and fuel inputs. */
+export function newFlight(plan: FlightPlanState): FlightPlanState {
+  return { ...emptyPlan(plan.aircraft.tas), aircraft: plan.aircraft, fuel: plan.fuel, cruiseAltFt: plan.cruiseAltFt };
+}
+
+export type MapPoint = {
+  ident?: string;
+  lon: number;
+  lat: number;
+  name?: string;
+  /** What was tapped. Default: a named point is a fix, an unnamed one a user point. */
+  type?: WaypointType;
+  kind?: string;
+  elevation?: number | null;
+};
+
+/** Append a point the pilot tapped on the map to the end of the route. */
+export function addWaypointFromMap(plan: FlightPlanState, p: MapPoint): FlightPlanState {
+  const ident = (p.ident || '').trim().toUpperCase();
+  let n = 1;
+  const taken = new Set(plan.waypoints.map((w) => w.ident));
+  let made = `USR${n}`;
+  while (taken.has(made)) made = `USR${++n}`;
+  const wp: Waypoint = {
+    type: p.type ?? (ident ? 'fix' : 'user'),
+    ident: ident || made,
+    name: p.name || (ident ? '' : `Point ${n}`),
+    kind: p.kind,
+    lon: p.lon,
+    lat: p.lat,
+    elevation: p.elevation ?? null,
+  };
+  return withWaypoints(plan, [...plan.waypoints, wp]);
+}
+
+/** [west, south, east, north] around the route (and nothing when it has fewer than 2 points). */
+export function routeBounds(waypoints: readonly Waypoint[]): [number, number, number, number] | null {
+  if (waypoints.length < 1) return null;
+  const lons = waypoints.map((w) => w.lon);
+  const lats = waypoints.map((w) => w.lat);
+  return [Math.min(...lons), Math.min(...lats), Math.max(...lons), Math.max(...lats)];
+}
+
+/* ---------- The engine ---------- */
+
+export type LegState = 'past' | 'active' | 'next';
+
+export type Leg = {
+  from: string;
+  to: string;
+  dist: number;
+  /** True course. */
+  tc: number;
+  /** Magnetic course, when the variation is known. */
+  mc: number | null;
+  wind: Wind | null;
+  /** Wind correction angle, degrees. */
+  wca: number | null;
+  /** True heading. */
+  th: number | null;
+  mh: number | null;
+  variation: number | null;
+  altFt: number | null;
+  gs: number | null;
+  minutes: number | null;
+  fuel: number | null;
+  state: LegState;
+};
+
+export type Totals = { dist: number; minutes: number | null; fuel: number | null };
+
+export type PlanResult = {
+  points: Waypoint[];
+  legs: Leg[];
+  activeLeg: number;
+  totals: Totals;
+  /** From the start of the active leg to the destination. */
+  remaining: Totals;
+  error: unknown;
+};
+
+export type Env = {
+  windAt?: ((lon: number, lat: number, altFt: number) => Wind | null) | null;
+  variationAt?: ((lon: number, lat: number) => number | null) | null;
+};
+
+const norm = (d: number) => ((d % 360) + 360) % 360;
+
+// Wind triangle: true course, TAS, wind from -> wind correction angle and ground speed.
+export function windTriangle(tc: number, tas: number, wind: Wind | null | undefined): { wca: number | null; gs: number | null } {
+  if (!wind || !(tas > 0)) return { wca: null, gs: null };
+  return { wca: windCorrection(tc, tas, wind), gs: groundSpeed(tc, tas, wind) };
+}
+
+// plan -> legs and totals. Without wind a leg is flown at the TAS.
+export function computePlan(plan: Pick<FlightPlanState, 'waypoints' | 'aircraft' | 'cruiseAltFt' | 'activeLeg'>, env: Env = {}): Omit<PlanResult, 'error'> {
+  const points = (plan?.waypoints || []).filter(Boolean);
+  const tas = plan?.aircraft?.tas > 0 ? plan.aircraft.tas : null;
+  const burn = plan?.aircraft?.fuelBurnGph && plan.aircraft.fuelBurnGph > 0 ? plan.aircraft.fuelBurnGph : null;
+  const legs: Leg[] = [];
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1];
+    const b = points[i];
+    const dist = distanceNm(a.lon, a.lat, b.lon, b.lat);
+    const tc = trueCourse(a.lon, a.lat, b.lon, b.lat);
+    const midLon = (a.lon + b.lon) / 2;
+    const midLat = (a.lat + b.lat) / 2;
+    const alt = b.altFt ?? plan?.cruiseAltFt ?? null;
+    const wind = env.windAt && alt !== null ? env.windAt(midLon, midLat, alt) : null;
+    const { wca, gs: windGs } = windTriangle(tc, tas ?? 0, wind);
+    const variation = env.variationAt ? env.variationAt(midLon, midLat) : null;
+    const th = wca !== null ? norm(tc + wca) : wind ? null : tc;
+    const mc = variation !== null ? norm(tc - variation) : null;
+    const mh = variation !== null && th !== null ? norm(th - variation) : null;
+    const gs = wind ? windGs : tas;
+    const minutes = gs ? (dist / gs) * 60 : null;
+    legs.push({ from: a.ident, to: b.ident, dist, tc, mc, wind, wca, th, mh, variation, altFt: alt, gs, minutes, fuel: burn && minutes !== null ? (burn * minutes) / 60 : null, state: 'next' });
+  }
+  const active = Math.min(Math.max(0, Math.floor(plan?.activeLeg || 0)), Math.max(0, legs.length - 1));
+  legs.forEach((l, i) => (l.state = i < active ? 'past' : i === active ? 'active' : 'next'));
+  const ahead = legs.slice(active);
+  const total = (list: Leg[], k: 'minutes' | 'fuel'): number | null => (list.length && list.every((l) => l[k] !== null) ? list.reduce((s, l) => s + (l[k] as number), 0) : null);
+  return {
+    points,
+    legs,
+    activeLeg: active,
+    totals: { dist: legs.reduce((s, l) => s + l.dist, 0), minutes: total(legs, 'minutes'), fuel: total(legs, 'fuel') },
+    remaining: { dist: ahead.reduce((s, l) => s + l.dist, 0), minutes: total(ahead, 'minutes'), fuel: total(ahead, 'fuel') },
+  };
+}
+
+// computePlan that never throws: a bug in the engine gives an empty plan and an error flag.
+export function computePlanSafe(plan: Pick<FlightPlanState, 'waypoints' | 'aircraft' | 'cruiseAltFt' | 'activeLeg'>, env?: Env): PlanResult {
+  try {
+    return { ...computePlan(plan, env), error: null };
+  } catch (error) {
+    console.error('[map] flight plan engine failed', error);
+    return { points: (plan?.waypoints || []).filter(Boolean), legs: [], activeLeg: 0, totals: { dist: 0, minutes: null, fuel: null }, remaining: { dist: 0, minutes: null, fuel: null }, error };
+  }
+}

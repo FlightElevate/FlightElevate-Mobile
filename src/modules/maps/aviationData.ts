@@ -9,16 +9,19 @@ import { WEB_URL } from '@/config';
  * the background when it is older than MAX_AGE_MS. With no saved copy and no signal, the layer
  * stays empty until the first successful download.
  */
-export type AviationDataset = 'airports' | 'airspace' | 'sua' | 'navaids';
+export type AviationDataset = 'airports' | 'airspace' | 'sua' | 'navaids' | 'airways' | 'fixes';
 
 const SOURCE_URL = `${WEB_URL}/aviation`;
-const MAX_AGE_MS = 24 * 60 * 60 * 1000;
+// FAA aeronautical data changes every 28 days (AIRAC); a weekly check is plenty and spares mobile data.
+const MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
 const REMOTE_FILES: Record<AviationDataset, string> = {
   airports: 'airport-points.json', // compact list, turned into GeoJSON below
   airspace: 'airspace.geojson',
   sua: 'sua.geojson',
   navaids: 'navaids.geojson',
+  airways: 'airways.geojson',
+  fixes: 'fixes.geojson',
 };
 
 /** Saved file per dataset; `version` changes after a refresh so the map reloads it. */

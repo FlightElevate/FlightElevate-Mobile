@@ -10,7 +10,10 @@
     "ios": {
       "icon": "./assets/expo.icon",
       "bundleIdentifier": "com.karthikkrishna.FlightElevate-App",
-      "supportsTablet": true
+      "supportsTablet": true,
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "FlightElevate shows your position on the map and can keep the map centred on you while you fly."
+      }
     },
     "android": {
       "adaptiveIcon": {

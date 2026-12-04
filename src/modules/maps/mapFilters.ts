@@ -5,12 +5,24 @@ import { BASEMAP_LAYERS } from './mapStyle';
 
 /**
  * Map filters, matching the website's layers panel: aviation layers (saved on the phone for
- * offline use) and the basemap. Live weather and TFRs are not in the app yet.
+ * offline use), live weather and TFRs, and the basemap.
  */
-export type AviationFilterKey = 'airports' | 'airspace' | 'sua' | 'navaids';
+export type AviationFilterKey =
+  | 'airports'
+  | 'airspace'
+  | 'sua'
+  | 'navaids'
+  | 'tfrs'
+  | 'airwaysLow'
+  | 'airwaysHigh'
+  | 'fixes';
+
+/** Live weather layers: need signal (the last METAR/TFR copy is kept for offline). */
+export type WeatherFilterKey = 'metars' | 'radar' | 'sigwx';
 
 export type FilterKey =
   | AviationFilterKey
+  | WeatherFilterKey
   | 'sectional'
   | 'airfields'
   | 'roads'
@@ -31,6 +43,16 @@ export const AVIATION_ROWS: { key: AviationFilterKey; label: string }[] = [
   { key: 'airspace', label: 'Airspace B/C/D/E' },
   { key: 'sua', label: 'Special use airspace' },
   { key: 'navaids', label: 'Navaids' },
+  { key: 'tfrs', label: 'TFRs (live)' },
+  { key: 'airwaysLow', label: 'Airways low (Victor, T)' },
+  { key: 'airwaysHigh', label: 'Airways high (Jet, Q)' },
+  { key: 'fixes', label: 'Fixes and waypoints' },
+];
+
+export const WEATHER_ROWS: { key: WeatherFilterKey; label: string }[] = [
+  { key: 'metars', label: 'METAR flight category' },
+  { key: 'radar', label: 'Radar (US NEXRAD)' },
+  { key: 'sigwx', label: 'SIGMET / G-AIRMET' },
 ];
 
 export const FILTER_ROWS: { key: FilterKey; label: string }[] = [
@@ -44,8 +66,6 @@ export const FILTER_ROWS: { key: FilterKey; label: string }[] = [
   { key: 'boundaries', label: 'Borders' },
 ];
 
-/** Not in the app yet; listed so people know they are coming. */
-export const COMING_SOON = ['TFRs (live)', 'METAR flight category', 'Radar (US NEXRAD)'];
 
 export const SECTIONAL_OPACITIES = [0.25, 0.5, 0.75, 1];
 
@@ -55,6 +75,13 @@ const DEFAULTS: Filters = {
   airspace: true,
   sua: true,
   navaids: true,
+  tfrs: true,
+  airwaysLow: false,
+  airwaysHigh: false,
+  fixes: false,
+  metars: true,
+  radar: false,
+  sigwx: false,
   sectional: false,
   sectionalOpacity: 1,
   preferDownloaded: false,

@@ -1,7 +1,7 @@
 import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 
 import type { AviationStatus } from './aviationData';
-import { AVIATION_ROWS, COMING_SOON, FILTER_ROWS, SECTIONAL_OPACITIES, type Filters } from './mapFilters';
+import { AVIATION_ROWS, FILTER_ROWS, SECTIONAL_OPACITIES, WEATHER_ROWS, type Filters } from './mapFilters';
 
 function offlineText({ savedAt, updating, offline }: AviationStatus): string {
   if (updating) return savedAt ? 'Updating saved aviation data…' : 'Saving aviation data for offline use…';
@@ -41,6 +41,15 @@ export default function FiltersPanel({ aviationStatus, hasDownloads, filters, on
           </View>
         ))}
         <Text style={styles.note}>{offlineText(aviationStatus)}</Text>
+
+        <Text style={[styles.section, styles.sectionGap]}>WEATHER</Text>
+        {WEATHER_ROWS.map(({ key, label }) => (
+          <View key={key} style={styles.row}>
+            <Text style={styles.label}>{label}</Text>
+            <Switch value={filters[key]} onValueChange={(on) => onChange({ [key]: on })} />
+          </View>
+        ))}
+        <Text style={styles.note}>Live: needs signal. METARs and TFRs show the last copy when offline.</Text>
 
         <Text style={[styles.section, styles.sectionGap]}>BASEMAP</Text>
         {FILTER_ROWS.map(({ key, label }) => (
@@ -88,8 +97,6 @@ export default function FiltersPanel({ aviationStatus, hasDownloads, filters, on
           them by itself.
         </Text>
 
-        <Text style={[styles.section, styles.sectionGap]}>WEATHER AND TFRS</Text>
-        <Text style={styles.muted}>Coming to the app soon: {COMING_SOON.join(', ')}.</Text>
 
         <Pressable onPress={onReset} style={styles.reset} accessibilityRole="button">
           <Text style={styles.resetText}>Reset to defaults</Text>
