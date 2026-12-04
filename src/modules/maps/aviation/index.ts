@@ -7,3 +7,4 @@ export * from './airportSearch';
 export * from './supplement';
 export * from './liveData';
 export * from './charts';
+export * from './forecast';

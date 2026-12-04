@@ -1,4 +1,4 @@
-import { memo, useEffect, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import { GeoJSONSource, Layer, RasterSource } from '@maplibre/maplibre-react-native';
 
 import { loadMetars, loadTfrs } from './aviation';
@@ -13,7 +13,17 @@ import { loadMetars, loadTfrs } from './aviation';
  * Refreshed every REFRESH_MS while switched on. Memoised: re-renders only when a switch changes.
  */
 const REFRESH_MS = 10 * 60 * 1000;
-const RADAR_TILES = 'https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0q-900913/{z}/{x}/{y}.png';
+const IEM_TILES = 'https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0';
+// Past frames: IEM serves the composite at fixed offsets, nexrad-n0q-900913-m05m (5 min ago) to -m50m,
+// the same frames the website's radar loop uses.
+export const RADAR_STEP_MIN = 5;
+export const RADAR_MAX_MIN = 50;
+const pad2 = (m: number) => String(m).padStart(2, '0');
+const radarKey = (m: number) => (m === 0 ? 'fe-radar' : `fe-radar-m${pad2(m)}`);
+const radarTiles = (m: number) =>
+  `${IEM_TILES}/${m === 0 ? 'nexrad-n0q-900913' : `nexrad-n0q-900913-m${pad2(m)}m`}/{z}/{x}/{y}.png`;
+const snapMinutes = (m: number) =>
+  Math.min(RADAR_MAX_MIN, Math.max(0, Math.round((Number.isFinite(m) ? m : 0) / RADAR_STEP_MIN) * RADAR_STEP_MIN));
 const AWC = 'https://aviationweather.gov/api/data';
 
 const FLIGHT_CAT = { VFR: '#2E9E54', MVFR: '#2F73C4', IFR: '#C0392B', LIFR: '#B5389E' };
@@ -69,29 +79,56 @@ function useLiveCollection(active: boolean, load: () => Promise<unknown>) {
   return data;
 }
 
-type Props = { metars: boolean; tfrs: boolean; radar: boolean; sigwx: boolean; radarOpacity?: number };
+type Props = {
+  metars: boolean;
+  tfrs: boolean;
+  radar: boolean;
+  sigwx: boolean;
+  radarOpacity?: number;
+  /** Which radar frame to show: 0 = latest (default), 5, 10 ... 50 minutes ago. */
+  radarMinutesAgo?: number;
+  /** Mount every past frame (transparent) so a loop has them cached. Off by default. */
+  radarPreload?: boolean;
+};
 
-export default memo(function LiveLayers({ metars, tfrs, radar, sigwx, radarOpacity = 0.6 }: Props) {
+export default memo(function LiveLayers({ metars, tfrs, radar, sigwx, radarOpacity = 0.6, radarMinutesAgo = 0, radarPreload = false }: Props) {
   const metarData = useLiveCollection(metars, loadMetars);
   const tfrData = useLiveCollection(tfrs, loadTfrs);
   const wxTick = useRefreshTick(sigwx);
+
+  // One RasterSource per frame that has been shown, kept mounted (only its opacity changes) so the
+  // tiles stay cached while looping. Dropped when radar is switched off.
+  const current = snapMinutes(radarMinutesAgo);
+  const shown = useRef<Set<number>>(new Set([0]));
+  if (!radar) shown.current = new Set([0]);
+  else {
+    shown.current.add(current);
+    if (radarPreload) for (let m = 0; m <= RADAR_MAX_MIN; m += RADAR_STEP_MIN) shown.current.add(m);
+  }
+  const radarFrames = [...shown.current].sort((a, b) => b - a); // oldest first, latest on top
 
   const gColor = ['match', ['get', 'product'], 'SIERRA', WX.sierra, 'TANGO', WX.tango, 'ZULU', WX.zulu, '#666666'];
   const sColor = ['case', ['==', ['get', 'hazard'], 'CONVECTIVE'], WX.convective, WX.sigmet];
 
   return (
     <>
-      {radar && (
-        <RasterSource
-          id="fe-radar"
-          tiles={[RADAR_TILES]}
-          tileSize={256}
-          maxzoom={10}
-          attribution="Radar: NWS NEXRAD via Iowa Environmental Mesonet"
-        >
-          <Layer id="fe-radar-raster" type="raster" paint={{ 'raster-opacity': radarOpacity }} />
-        </RasterSource>
-      )}
+      {radar &&
+        radarFrames.map((m) => (
+          <RasterSource
+            key={radarKey(m)}
+            id={radarKey(m)}
+            tiles={[radarTiles(m)]}
+            tileSize={256}
+            maxzoom={10}
+            attribution="Radar: NWS NEXRAD via Iowa Environmental Mesonet"
+          >
+            <Layer
+              id={`${radarKey(m)}-raster`}
+              type="raster"
+              paint={{ 'raster-opacity': m === current ? radarOpacity : 0, 'raster-fade-duration': 0 }}
+            />
+          </RasterSource>
+        ))}
 
       {sigwx && (
         <>

@@ -21,6 +21,7 @@ import {
   type Waypoint,
 } from './flightPlan';
 import FuelPanel from './FuelPanel';
+import { badLegsFrom, setBadLegs } from './hints';
 import { loadNavData, preloadNavData } from './navData';
 import { Button, cardStyle, COLORS, Empty, NumInput, Note, Row, SectionTitle, Segmented, TRow, zulu } from './PlannerBits';
 import { AltitudesSection, ProfileSection } from './ProfilePanels';
@@ -194,6 +195,7 @@ function PlanTab({
       const current = plan;
       const result = parseRouteSafe(text, { nav, airports, near, user: current.waypoints.filter((w) => w.type === 'user') });
       setParsed({ text, tokens: result.tokens });
+      setBadLegs(text, badLegsFrom(result.tokens));
       change(withParsedRoute(current, text, result.waypoints));
       focus(result.waypoints);
     } finally {

@@ -13,6 +13,8 @@ import {
   formatTaf,
   loadAirportCharts,
   loadAirportInfo,
+  loadDaily,
+  loadMos,
   loadNotams,
   loadStationWeather,
   loadSupplement,
@@ -23,6 +25,9 @@ import {
   windWords,
   type AirportCharts,
   type AirportInfo,
+  type DailyResult,
+  type MosHour,
+  type MosResult,
   type NotamsResult,
   type StationWeather,
   type Supplement,
@@ -38,10 +43,16 @@ import {
  */
 const CAT_COLORS: Record<string, string> = { VFR: '#2E9E54', MVFR: '#2F73C4', IFR: '#C0392B', LIFR: '#B5389E' };
 
-type Tab = 'info' | 'weather' | 'notams' | 'runways' | 'proc';
+/** What "Direct to" and "Add to route" hand back. */
+export type AirportTarget = { ident: string; name: string; lon: number; lat: number; elevation: number | null };
+
+type Tab = 'info' | 'metar' | 'taf' | 'mos' | 'forecast' | 'notams' | 'runways' | 'proc';
 const TABS: [Tab, string][] = [
-  ['info', 'Airport info'],
-  ['weather', 'Weather'],
+  ['info', 'Info'],
+  ['metar', 'METAR'],
+  ['taf', 'TAF'],
+  ['mos', 'MOS'],
+  ['forecast', 'Forecast'],
   ['notams', 'NOTAMs'],
   ['runways', 'Runways'],
   ['proc', 'Procedures'],
@@ -68,7 +79,17 @@ function useLoaded<T>(load: (id: string) => Promise<T>, id: string) {
 
 const fmt = (n: number | null | undefined) => (n == null ? '' : Math.round(n).toLocaleString());
 
-export default function AirportPanel({ ident, onClose }: { ident: string; onClose: () => void }) {
+export default function AirportPanel({
+  ident,
+  onClose,
+  onDirectTo,
+  onAddToRoute,
+}: {
+  ident: string;
+  onClose: () => void;
+  onDirectTo?: (a: AirportTarget) => void;
+  onAddToRoute?: (a: AirportTarget) => void;
+}) {
   const [tab, setTab] = useState<Tab>('info');
   const [info] = useLoaded<AirportInfo | null>(loadAirportInfo, ident);
   const [weather, retryWeather] = useLoaded<StationWeather>(loadStationWeather, ident);
@@ -86,6 +107,10 @@ export default function AirportPanel({ ident, onClose }: { ident: string; onClos
   const ceiling = decoded?.ceilingFt != null ? `${fmt(decoded.ceilingFt)} ft` : decoded ? 'None' : '';
   const place = [info?.city, info?.region].filter(Boolean).join(', ');
   const activeNotams = notams?.notams?.length ?? 0;
+  const target: AirportTarget | null =
+    info && info.lon != null && info.lat != null
+      ? { ident: info.ident || ident, name: info.name, lon: info.lon, lat: info.lat, elevation: info.elevation }
+      : null;
 
   return (
     <View style={styles.panel} accessibilityLabel={`${ident} airport`}>
@@ -114,6 +139,32 @@ export default function AirportPanel({ ident, onClose }: { ident: string; onClos
           <Kpi label="Ceiling" value={ceiling || '—'} />
           <Kpi label="Visibility" value={vis || '—'} />
         </View>
+        {(onDirectTo || onAddToRoute) && (
+          <View style={styles.actions}>
+            {onDirectTo && (
+              <Pressable
+                disabled={!target}
+                onPress={() => target && onDirectTo(target)}
+                style={[styles.actionBtn, styles.actionSolid, !target && styles.actionOff]}
+                accessibilityRole="button"
+                accessibilityLabel={`Direct to ${ident}`}
+              >
+                <Text style={styles.actionSolidText}>Direct to</Text>
+              </Pressable>
+            )}
+            {onAddToRoute && (
+              <Pressable
+                disabled={!target}
+                onPress={() => target && onAddToRoute(target)}
+                style={[styles.actionBtn, styles.actionOutline, !target && styles.actionOff]}
+                accessibilityRole="button"
+                accessibilityLabel={`Add ${ident} to route`}
+              >
+                <Text style={styles.actionOutlineText}>Add to route</Text>
+              </Pressable>
+            )}
+          </View>
+        )}
       </View>
 
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.tabBar} contentContainerStyle={styles.tabs}>
@@ -135,9 +186,10 @@ export default function AirportPanel({ ident, onClose }: { ident: string; onClos
 
       <ScrollView style={styles.flex} contentContainerStyle={styles.body}>
         {tab === 'info' && <InfoTab info={info} supplement={supplement} onRetry={retrySupplement} />}
-        {tab === 'weather' && (
-          <WeatherTab weather={weather} decoded={decoded} taf={taf} tz={tz} onRetry={retryWeather} />
-        )}
+        {tab === 'metar' && <MetarTab weather={weather} decoded={decoded} onRetry={retryWeather} />}
+        {tab === 'taf' && <TafTab weather={weather} taf={taf} tz={tz} onRetry={retryWeather} />}
+        {tab === 'mos' && <MosTab ident={ident} tz={tz} />}
+        {tab === 'forecast' && <ForecastTab ident={ident} info={info} />}
         {tab === 'notams' && <NotamsTab result={notams} onRetry={retryNotams} />}
         {tab === 'runways' && <RunwaysTab info={info} winds={winds} />}
         {tab === 'proc' && <ProceduresTab charts={charts} region={info?.region} onRetry={retryCharts} />}
@@ -240,17 +292,13 @@ function InfoTab({ info, supplement, onRetry }: { info: AirportInfo | null | und
   );
 }
 
-function WeatherTab({
+function MetarTab({
   weather,
   decoded,
-  taf,
-  tz,
   onRetry,
 }: {
   weather: StationWeather | null | undefined;
   decoded: ReturnType<typeof decodeMetar>;
-  taf: ReturnType<typeof parseTaf>;
-  tz: string | undefined;
   onRetry: () => void;
 }) {
   if (weather === undefined) return <Loading />;
@@ -286,7 +334,31 @@ function WeatherTab({
           <Text style={[styles.mono, styles.raw]}>{metar.raw}</Text>
         </>
       )}
+    </>
+  );
+}
 
+function TafTab({
+  weather,
+  taf,
+  tz,
+  onRetry,
+}: {
+  weather: StationWeather | null | undefined;
+  taf: ReturnType<typeof parseTaf>;
+  tz: string | undefined;
+  onRetry: () => void;
+}) {
+  if (weather === undefined) return <Loading />;
+  if (weather === null) return <Unavailable what="Weather" onRetry={onRetry} />;
+  const now = Date.now();
+  return (
+    <>
+      {weather.stale && (
+        <Note>
+          No signal: showing the copy saved {weather.savedAt ? agoWords(weather.savedAt, now) : 'earlier'}.
+        </Note>
+      )}
       <H>Forecast (TAF){weather.taf?.station ? ` · ${weather.taf.station}` : ''}</H>
       {!weather.taf ? (
         <Muted>No TAF for this airport.</Muted>
@@ -296,6 +368,165 @@ function WeatherTab({
           <Text style={[styles.mono, styles.raw]}>{formatTaf(weather.taf.raw)}</Text>
         </>
       )}
+    </>
+  );
+}
+
+/* MOS: compact hourly table (port of the website's MosForecast). */
+
+const MOS_CEILING: Record<number, string> = { 1: '<200', 2: '2–400', 3: '5–900', 4: '1–1.9k', 5: '2–3k', 6: '3.1–6.5k', 7: '6.6–12k', 8: '12k+' };
+const MOS_VIS: Record<number, string> = { 1: '<½', 2: '½–1', 3: '1–2', 4: '2–3', 5: '3–5', 6: '6', 7: '6+' };
+
+function hourIn(ms: number, tz: string | undefined) {
+  try {
+    return new Date(ms).toLocaleTimeString('en-US', { timeZone: tz, hour: 'numeric' }).replace(' ', '');
+  } catch {
+    return new Date(ms).toLocaleTimeString('en-US', { hour: 'numeric' }).replace(' ', '');
+  }
+}
+function dayIn(ms: number, tz: string | undefined) {
+  try {
+    return new Date(ms).toLocaleDateString('en-US', { timeZone: tz, weekday: 'short' });
+  } catch {
+    return new Date(ms).toLocaleDateString('en-US', { weekday: 'short' });
+  }
+}
+
+const savedNote = (r: { stale?: boolean; savedAt?: number }) =>
+  r.stale ? <Note>No signal: showing the copy saved {r.savedAt ? agoWords(r.savedAt) : 'earlier'}.</Note> : null;
+
+function MosTab({ ident, tz }: { ident: string; tz: string | undefined }) {
+  const [result, retry] = useLoaded<MosResult>(loadMos, ident);
+  if (result === undefined) return <Muted>Loading MOS… The first request after a new model run can take a few seconds.</Muted>;
+  if (result === null || !result.available) return <Unavailable what="MOS" onRetry={retry} />;
+  const mos = result.mos;
+  if (!mos?.hours?.length) return <Muted>No MOS station within 60 km of {ident}. MOS covers about 2,300 US airports.</Muted>;
+
+  const now = Date.now();
+  const hours = mos.hours.map((h) => ({ ...h, at: Date.parse(h.time) })).filter((h) => h.at > now - 90 * 60e3);
+  if (!hours.length) return <Muted>The latest MOS run has expired. A new one is due shortly.</Muted>;
+  const issued = Date.parse(mos.issued_at);
+  const pct = (x: { chance?: number | null } | null | undefined) => (x?.chance != null ? `${x.chance}%` : '');
+  const rows: [string, (h: MosHour) => string][] = [
+    ['Category', (h) => h.category || '–'],
+    ['Wind', (h) => (h.wind?.speed_kt == null ? '–' : h.wind.speed_kt === 0 ? 'Calm' : `${String(h.wind.direction ?? 0).padStart(3, '0')}°\n${h.wind.speed_kt} kt`)],
+    ['Ceiling ft', (h) => MOS_CEILING[h.ceiling?.code ?? -1] || '–'],
+    ['Vis SM', (h) => MOS_VIS[h.visibility?.code ?? -1] || '–'],
+    ['Clouds', (h) => h.clouds?.code || '–'],
+  ];
+  if (hours.some((h) => h.obstruction)) rows.push(['Obstruct.', (h) => h.obstruction?.code || '']);
+  rows.push(['Temp °F', (h) => `${h.temp_f ?? '–'}`], ['Dew pt °F', (h) => `${h.dewpoint_f ?? '–'}`], ['Precip 6h', (h) => pct(h.precip_6h)]);
+  if (hours.some((h) => h.tstorm_6h?.chance)) rows.push(['T-storm 6h', (h) => pct(h.tstorm_6h)]);
+  rows.push(['Hi / Lo °F', (h) => (h.high_f != null ? `H ${h.high_f}` : h.low_f != null ? `L ${h.low_f}` : '')]);
+
+  return (
+    <>
+      {savedNote(result)}
+      <H aside={Number.isFinite(issued) ? `issued ${agoWords(issued, now)}` : undefined}>
+        MOS{mos.station ? ` · ${mos.station}` : ''}
+        {mos.distance_km ? ` · ${Math.round(mos.distance_km)} km away` : ''}
+      </H>
+      <View style={styles.mosWrap}>
+        <View style={styles.mosLabels}>
+          <View style={styles.mosHead} />
+          {rows.map(([label]) => (
+            <View key={label} style={styles.mosRow}>
+              <Text style={styles.mosLabel}>{label}</Text>
+            </View>
+          ))}
+        </View>
+        <ScrollView horizontal showsHorizontalScrollIndicator style={styles.flex}>
+          <View>
+            <View style={styles.mosHeadRow}>
+              {hours.map((h, i) => {
+                const day = dayIn(h.at, tz);
+                const newDay = i === 0 || day !== dayIn(hours[i - 1].at, tz);
+                return (
+                  <View key={h.time} style={[styles.mosCell, styles.mosHead, newDay && i > 0 && styles.mosDay]}>
+                    <Text style={styles.mosDayText}>{newDay ? day : ' '}</Text>
+                    <Text style={styles.mosHourText}>{hourIn(h.at, tz)}</Text>
+                  </View>
+                );
+              })}
+            </View>
+            {rows.map(([label, cell]) => (
+              <View key={label} style={styles.mosHeadRow}>
+                {hours.map((h, i) => {
+                  const text = cell(h);
+                  const newDay = i > 0 && dayIn(h.at, tz) !== dayIn(hours[i - 1].at, tz);
+                  const cat = label === 'Category' ? CAT_COLORS[text] : undefined;
+                  return (
+                    <View key={h.time} style={[styles.mosCell, styles.mosRow, newDay && styles.mosDay]}>
+                      <Text style={[styles.mosText, cat ? { color: cat, fontWeight: '700' } : null]}>{text}</Text>
+                    </View>
+                  );
+                })}
+              </View>
+            ))}
+          </View>
+        </ScrollView>
+      </View>
+      <Note>
+        {mos.model}, issued {clockWords(issued, tz)}. Computer guidance, not a forecaster's TAF. Ceiling in feet above ground,
+        visibility in statute miles. Six-hour chances show at the end of their period.
+      </Note>
+    </>
+  );
+}
+
+/* Daily forecast (port of the website's DailyForecast): day / night period rows. */
+
+function ForecastTab({ ident, info }: { ident: string; info: AirportInfo | null | undefined }) {
+  const pos = useMemo<[number, number] | null>(() => (info && info.lon != null && info.lat != null ? [info.lon, info.lat] : null), [info]);
+  // Wait for the airport's position so the NWS fallback can be used.
+  if (info === undefined) return <Loading />;
+  return <ForecastBody key={ident} ident={ident} pos={pos} />;
+}
+
+function ForecastBody({ ident, pos }: { ident: string; pos: [number, number] | null }) {
+  const load = useCallback((id: string) => loadDaily(id, pos), [pos]);
+  const [result, retry] = useLoaded<DailyResult>(load, ident);
+  const [open, setOpen] = useState<Record<number, boolean>>({});
+  if (result === undefined) return <Muted>Loading forecast…</Muted>;
+  if (result === null || !result.available) return <Unavailable what="The daily forecast" onRetry={retry} />;
+  if (!result.covered) return <Muted>The National Weather Service doesn't forecast for {ident}. Daily forecasts cover US airports only.</Muted>;
+  const periods = result.daily?.periods ?? [];
+  if (!periods.length) return <Muted>No forecast for {ident}.</Muted>;
+  const updated = result.daily?.updated_at ? Date.parse(result.daily.updated_at) : null;
+  return (
+    <>
+      {savedNote(result)}
+      {periods.map((p, i) => (
+        <Pressable
+          key={`${p.starts_at}-${i}`}
+          onPress={() => p.detail && setOpen((o) => ({ ...o, [i]: !o[i] }))}
+          style={[styles.day, !p.is_daytime && styles.night]}
+          accessibilityRole="button"
+          accessibilityState={{ expanded: Boolean(open[i]) }}
+        >
+          <View style={styles.dayTop}>
+            <View style={styles.flex}>
+              <Text style={styles.periodTime}>{p.name}</Text>
+              <Text style={styles.periodLine}>{p.summary}</Text>
+            </View>
+            <View style={styles.dayRight}>
+              <Text style={[styles.dayTemp, { color: p.is_daytime ? '#c2410c' : '#0369a1' }]}>
+                {p.temperature != null ? `${p.is_daytime ? 'H' : 'L'} ${p.temperature}°${p.temperature_unit || 'F'}` : '–'}
+              </Text>
+              <Text style={styles.hAside}>
+                {[p.precip_chance ? `${p.precip_chance}% precip` : null, p.wind_direction && p.wind_speed ? `${p.wind_direction} ${p.wind_speed}` : null]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </Text>
+            </View>
+          </View>
+          {open[i] && p.detail ? <Text style={styles.dayDetail}>{p.detail}</Text> : null}
+        </Pressable>
+      ))}
+      <Note>
+        National Weather Service point forecast for the airport{updated ? `, updated ${agoWords(updated)}` : ''}
+        {result.via === 'browser' ? ' (fetched directly from NWS)' : ''}. Winds in mph at the surface. Tap a day for details.
+      </Note>
     </>
   );
 }
@@ -562,6 +793,13 @@ const styles = StyleSheet.create({
   closeText: { color: '#fff', fontSize: 16, fontWeight: '600' },
   name: { color: '#fff', fontSize: 15 },
   place: { color: 'rgba(255,255,255,0.8)', fontSize: 13 },
+  actions: { flexDirection: 'row', gap: 10, marginTop: 10 },
+  actionBtn: { flex: 1, borderRadius: 10, paddingVertical: 9, alignItems: 'center', borderWidth: 1.5 },
+  actionSolid: { backgroundColor: '#fff', borderColor: '#fff' },
+  actionSolidText: { color: '#1565c0', fontSize: 15, fontWeight: '800' },
+  actionOutline: { backgroundColor: '#fff', borderColor: '#a0169f' },
+  actionOutlineText: { color: '#a0169f', fontSize: 15, fontWeight: '800' },
+  actionOff: { opacity: 0.45 },
   kpis: { flexDirection: 'row', gap: 8, marginTop: 8 },
   kpi: { flex: 1, backgroundColor: 'rgba(255,255,255,0.15)', borderRadius: 10, padding: 8 },
   kpiLabel: { color: 'rgba(255,255,255,0.8)', fontSize: 11, fontWeight: '600', textTransform: 'uppercase' },
@@ -628,5 +866,22 @@ const styles = StyleSheet.create({
   runway: { paddingHorizontal: 16, paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#eef1f4' },
   runwayName: { fontSize: 17, fontWeight: '700', color: '#0f172a' },
   runwayLine: { fontSize: 14, color: '#475569', marginTop: 2 },
+  mosWrap: { flexDirection: 'row', paddingTop: 6 },
+  mosLabels: { width: 78, paddingLeft: 12 },
+  mosHeadRow: { flexDirection: 'row' },
+  mosHead: { height: 36, justifyContent: 'flex-end' },
+  mosRow: { height: 38, justifyContent: 'center', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#eef1f4' },
+  mosCell: { width: 52, alignItems: 'center', paddingHorizontal: 2 },
+  mosDay: { borderLeftWidth: 1, borderLeftColor: '#cbd5e1' },
+  mosLabel: { fontSize: 12, color: '#64748b' },
+  mosDayText: { fontSize: 10, color: '#64748b' },
+  mosHourText: { fontSize: 12, fontWeight: '700', color: '#334155' },
+  mosText: { fontSize: 12, color: '#0f172a', textAlign: 'center' },
+  day: { paddingHorizontal: 16, paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#eef1f4' },
+  night: { backgroundColor: '#f1f5f9' },
+  dayTop: { flexDirection: 'row', gap: 12, alignItems: 'flex-start' },
+  dayRight: { alignItems: 'flex-end', maxWidth: 160 },
+  dayTemp: { fontSize: 16, fontWeight: '800' },
+  dayDetail: { fontSize: 13, color: '#475569', lineHeight: 19, marginTop: 6 },
   disclaimer: { fontSize: 11, color: '#94a3b8', paddingHorizontal: 16, paddingTop: 14 },
 });

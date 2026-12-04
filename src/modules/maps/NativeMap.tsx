@@ -16,11 +16,19 @@ import { useNetInfo } from '@react-native-community/netinfo';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { SettingsButton } from '@/modules/ui';
-import AirportPanel from './AirportPanel';
+import AirportPanel, { type AirportTarget } from './AirportPanel';
+import MapInset from './MapInset';
+import RadarTimeline from './RadarTimeline';
+import { loadAirportIndex } from './aviation/airportSearch';
 import AirportSearch from './AirportSearch';
 import AviationLayers from './AviationLayers';
 import ChartViewer, { useOpenChart } from './ChartViewer';
-import RoutePlanner, { addWaypointFromMap, RouteLayers, useFlightPlan } from './flightplan';
+import RoutePlanner, { RouteLayers, useFlightPlan } from './flightplan';
+import { routeBounds, withWaypoints, type Waypoint, type WaypointType } from './flightplan/flightPlan';
+import { nmPerPoint, placeFromMap } from './flightplan/mapEdit';
+import { usePlanModel } from './flightplan/planModel';
+import RouteDrawer from './flightplan/RouteDrawer';
+import RouteStrip, { type DrawerTab } from './flightplan/RouteStrip';
 import LiveLayers from './LiveLayers';
 import TfrPanel, { type TfrListItem } from './TfrPanel';
 import { useAviationData } from './aviationData';
@@ -62,6 +70,16 @@ const LAST_POSITION_KEY = 'map.lastPosition.v1';
 
 // Layers a tap can open: airports (and their labels), METAR stations, TFRs.
 const AIRPORT_LAYERS = ['fe-airports-major', 'fe-airports-minor', 'fe-airports-major-label', 'fe-airports-minor-label'];
+/** Route strip height (two rows) and the bottom panel height, landscape iPad. */
+const STRIP_H = 104;
+const DRAWER_H = (screenH: number) => Math.round(Math.min(320, Math.max(220, screenH * 0.3)));
+/** Width of the tool rail on the left edge. */
+const RAIL_W = 52;
+/** Show the small map inset when panels leave less than this share of the screen as map. */
+const INSET_BELOW = 0.35;
+type SidePanel = 'airport' | 'tfr' | 'planner' | null;
+const NAVAID_LAYERS = ['fe-navaids-point', 'fe-navaids-label'];
+const FIX_LAYERS = ['fe-fixes-point', 'fe-fixes-label'];
 const TAPPABLE = [...AIRPORT_LAYERS, 'fe-metars-circle', 'fe-tfrs-fill'];
 const TAP_SLOP = 14;
 
@@ -126,6 +144,14 @@ export default function NativeMap() {
   planningRef.current = planning;
   const routeRef = useRef(route);
   routeRef.current = route;
+  // Landscape iPad: the route strip on top, profile / nav log below, the full planner on demand.
+  const wide = width >= 900 && width > height;
+  const [selected, setSelected] = useState<number | null>(null);
+  const selectedRef = useRef<number | null>(null);
+  selectedRef.current = selected;
+  const [drawer, setDrawer] = useState<DrawerTab>('profile');
+  const [editOpen, setEditOpen] = useState(false);
+  const model = usePlanModel(route, { active: planning, terrain: drawer === 'profile' });
   const [follow, setFollow] = useState(false);
   const [locating, setLocating] = useState(false);
   const chart = useOpenChart();
@@ -175,9 +201,90 @@ export default function NativeMap() {
     else cameraRef.current?.easeTo({ center: startCenter.center, zoom: NEAR_ME_ZOOM, duration: 800 });
   }, [mapReady, startCenter]);
 
+  // Nearest airport to a tapped point, within about 24 screen points (larger fields only when
+  // zoomed out, where small ones aren't drawn).
+  const airportNear = useCallback(async ([lon, lat]: [number, number]) => {
+    const zoom = (await mapRef.current?.getZoom().catch(() => null)) ?? 8;
+    const list = await loadAirportIndex().catch(() => null);
+    if (!list?.length) return null;
+    const maxNm = nmPerPoint(zoom, lat) * 24;
+    const k = Math.cos((lat * Math.PI) / 180);
+    let best: (typeof list)[number] | null = null;
+    let bestNm = Infinity;
+    for (const a of list) {
+      if (zoom < 8 && a.kind !== 'L' && a.kind !== 'M') continue;
+      const dLat = (a.lat - lat) * 60;
+      if (Math.abs(dLat) > maxNm) continue;
+      const nm = Math.hypot((a.lon - lon) * 60 * k, dLat);
+      if (nm < bestNm && nm <= maxNm) {
+        best = a;
+        bestNm = nm;
+      }
+    }
+    return best;
+  }, []);
+
+  // Planning: tapped airports, navaids and fixes go into the route (see placeFromMap). Each group
+  // is queried on its own so we know what was tapped.
+  const placeTapped = useCallback(async (x: number, y: number): Promise<boolean> => {
+    const box: [[number, number], [number, number]] = [[x - TAP_SLOP, y - TAP_SLOP], [x + TAP_SLOP, y + TAP_SLOP]];
+    const query = (layers: string[]) => mapRef.current?.queryRenderedFeatures(box, { layers }).catch(() => []) ?? Promise.resolve([]);
+    const groups: [WaypointType, string[]][] = [
+      ['airport', AIRPORT_LAYERS],
+      ['navaid', NAVAID_LAYERS],
+      ['fix', FIX_LAYERS],
+    ];
+    for (const [type, layers] of groups) {
+      const hits = (await query(layers)) ?? [];
+      const hit = hits.find((f) => f.geometry?.type === 'Point' && typeof (f.properties as Record<string, unknown> | null)?.ident === 'string');
+      if (!hit || hit.geometry?.type !== 'Point') continue;
+      const p = (hit.properties ?? {}) as Record<string, unknown>;
+      const [lon, lat] = hit.geometry.coordinates as [number, number];
+      const zoom = (await mapRef.current?.getZoom().catch(() => null)) ?? 8;
+      const placed = placeFromMap(
+        routeRef.current,
+        {
+          ident: p.ident as string,
+          lon,
+          lat,
+          name: typeof p.name === 'string' ? p.name : undefined,
+          kind: typeof p.kind === 'string' ? p.kind : typeof p.type === 'string' ? p.type : undefined,
+          elevation: typeof p.elevation === 'number' ? p.elevation : null,
+          type,
+        },
+        { after: selectedRef.current, legSlopNm: nmPerPoint(zoom, lat) * 28 },
+      );
+      if (placed.existing) setSelected(placed.index);
+      else {
+        setRoute(placed.plan);
+        if (selectedRef.current != null) setSelected(placed.index);
+      }
+      return true;
+    }
+    return false;
+  }, [setRoute]);
+
   // Tap: the airport, METAR station or TFR under the finger opens its panel.
-  const onMapPress = useCallback(async (point: [number, number]) => {
+  const onMapPress = useCallback(async (point: [number, number], lngLat?: [number, number]) => {
     const [x, y] = point;
+    if (planningRef.current) {
+      if (await placeTapped(x, y)) return;
+      // Nothing drawn there (e.g. an airport printed on the sectional): the nearest airport.
+      const near = lngLat ? await airportNear(lngLat) : null;
+      if (near) {
+        const placed = placeFromMap(
+          routeRef.current,
+          { ident: near.ident, name: near.name, lon: near.lon, lat: near.lat, elevation: near.elevation, type: 'airport' },
+          { after: selectedRef.current, legSlopNm: nmPerPoint((await mapRef.current?.getZoom().catch(() => null)) ?? 8, near.lat) * 28 },
+        );
+        if (placed.existing) setSelected(placed.index);
+        else {
+          setRoute(placed.plan);
+          if (selectedRef.current != null) setSelected(placed.index);
+        }
+      }
+      return;
+    }
     const features =
       (await mapRef.current
         ?.queryRenderedFeatures([[x - TAP_SLOP, y - TAP_SLOP], [x + TAP_SLOP, y + TAP_SLOP]], { layers: TAPPABLE })
@@ -187,17 +294,6 @@ export default function NativeMap() {
     const airport = features.find((f) => typeof props(f).ident === 'string' && typeof props(f).kind === 'string');
     const station = features.find((f) => typeof props(f).cat === 'string' && typeof props(f).id === 'string');
     const tfrs = features.filter((f) => typeof props(f).notam === 'string');
-    if (planningRef.current) {
-      // Planning: a tapped airport (or METAR station) goes on the end of the route.
-      const hit = airport ?? station;
-      if (hit && hit.geometry?.type === 'Point') {
-        const p = props(hit);
-        const [lon, lat] = hit.geometry.coordinates as [number, number];
-        const ident = (typeof p.ident === 'string' ? p.ident : p.id) as string;
-        setRoute(addWaypointFromMap(routeRef.current, { ident, lon, lat, name: typeof p.name === 'string' ? p.name : undefined, type: 'airport' }));
-      }
-      return;
-    }
     if (airport && typeof props(airport).ident === 'string') {
       setOpen({ kind: 'airport', ident: props(airport).ident as string });
     } else if (station) {
@@ -209,9 +305,12 @@ export default function NativeMap() {
         .filter((t) => (seen.has(t.notam) ? false : (seen.add(t.notam), true)));
       setOpen({ kind: 'tfr', list, index: 0 });
     } else {
-      setOpen(null);
+      // Like the website: a tap on an airport printed on the sectional (or a small field not
+      // drawn at this zoom) opens the nearest airport.
+      const near = lngLat ? await airportNear(lngLat) : null;
+      setOpen(near ? { kind: 'airport', ident: near.ident } : null);
     }
-  }, [setRoute]);
+  }, [placeTapped, airportNear, setRoute]);
 
   const openSearch = useCallback(async () => {
     setPanelOpen(false);
@@ -240,20 +339,149 @@ export default function NativeMap() {
     cameraRef.current?.zoomTo(Math.max(0, Math.min(18, Math.round(zoom) + delta)), { duration: 250 });
   }, []);
 
+  const top = insets.top + 8;
+  // Fit the route between the panels that cover the map.
+  const fitRoute = useCallback(
+    (b: [number, number, number, number] | null) => {
+      if (!b) return;
+      const [w, so, e, n] = b;
+      const padding = wide
+        ? { top: top + 52 + STRIP_H + 30, bottom: insets.bottom + (drawer ? DRAWER_H(height) + 40 : 60), left: 70, right: editOpen ? 480 : 70 }
+        : { top: 120, bottom: 60, left: 60, right: width >= 900 ? 480 : 60 };
+      cameraRef.current?.fitBounds([w, so, e, n], { padding, duration: 800 });
+    },
+    [wide, top, insets.bottom, drawer, height, editOpen, width],
+  );
+  const closePlanning = useCallback(() => {
+    setPlanning(false);
+    setSelected(null);
+    setEditOpen(false);
+  }, []);
+
+  // ---- Layout: what covers the map, and when the small map inset takes over ----
+  const [chartSwapped, setChartSwapped] = useState(false);
+  const [chartAt, setChartAt] = useState<[number, number] | null>(null);
+  const [radarAgo, setRadarAgo] = useState(0);
+  useEffect(() => {
+    setChartSwapped(false);
+    if (!chart) return undefined;
+    // Charts are titled "<airport> <name>"; frame the inset on that airport.
+    let live = true;
+    const first = chart.name.split(' ')[0]?.toUpperCase() ?? '';
+    const ident = /^[A-Z0-9]{3,4}$/.test(first) ? first : open?.kind === 'airport' ? open.ident.toUpperCase() : '';
+    setChartAt(null);
+    if (ident) {
+      loadAirportIndex()
+        .then((list) => {
+          const a = list.find((x) => x.id === ident || x.id === `K${ident}`);
+          if (live && a) setChartAt([a.lon, a.lat]);
+        })
+        .catch(() => {});
+    }
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chart?.url]);
+
+  const layout = useMemo(() => {
+    const bottom = insets.bottom + 8;
+    const stripH = planning ? STRIP_H : 0;
+    const side: SidePanel = open?.kind === 'airport' ? 'airport' : open?.kind === 'tfr' ? 'tfr' : planning && editOpen ? 'planner' : null;
+    const panelW = Math.min(420, width - 24);
+    if (wide) {
+      const chartW = Math.min(width * 0.45, (height - top - 60) * 0.78);
+      const colW = chart ? chartW : side ? panelW : 0;
+      const mapRight = colW ? colW + 24 : 12;
+      const drawerH = planning && drawer ? DRAWER_H(height) : 0;
+      const col = { position: 'absolute' as const, top: top + 52, bottom, right: 12, width: colW };
+      const visible = ((width - mapRight - 12) / width) * ((height - (top + 52 + stripH) - drawerH - bottom) / height);
+      return {
+        bottom,
+        mapLeft: 12,
+        mapRight,
+        railTop: top + 52 + (planning ? stripH + 8 : 0),
+        drawerH,
+        radarBottom: bottom + (drawerH ? drawerH + 8 : 0),
+        panel: chart ? null : side,
+        panelStyle: col,
+        chartStyle: col,
+        // In landscape the map is always beside the panels, so no inset (it would cover the chart).
+        inset: false && visible < INSET_BELOW,
+      };
+    }
+    // Portrait iPad and phones.
+    const chartFull = !!chart && !chartSwapped;
+    const sheetH = side === 'planner' ? height - (top + 52 + stripH + 8) - bottom : side ? Math.round(height * 0.48) : 0;
+    const drawerH = planning && drawer && !side ? Math.round(Math.min(300, height * 0.26)) : 0;
+    const coverW = side ? panelW / width : 0;
+    const coverH = (top + 52 + stripH + drawerH + (side ? sheetH : 0) + bottom) / height;
+    const visible = chartFull ? 0 : side ? Math.max(1 - coverW, 1 - coverH) * (1 - (top + 52 + stripH) / height) : 1 - coverH;
+    return {
+      bottom,
+      mapLeft: 12,
+      mapRight: 12,
+      railTop: top + 52 + (planning ? stripH + 8 : 0),
+      drawerH,
+      radarBottom: bottom + (drawerH ? drawerH + 8 : 0) + (side && width - panelW < 200 ? sheetH + 8 : 0),
+      panel: chartFull ? null : side,
+      // Pinned by top and bottom (the planner form stretches; a fixed height let it ride up over the strip).
+      panelStyle: { position: 'absolute' as const, right: 12, bottom, width: panelW, top: height - bottom - sheetH },
+      chartStyle: chartFull
+        ? { position: 'absolute' as const, top: insets.top, bottom, left: 0, right: 0 }
+        : { position: 'absolute' as const, left: 12, bottom: bottom + 8, width: 200, height: 260 }, // bottom-left: the airport sheet is bottom-right
+      inset: visible < INSET_BELOW,
+    };
+  }, [wide, width, height, top, insets.top, insets.bottom, planning, drawer, editOpen, open, chart, chartSwapped]);
+
+  const togglePlanning = useCallback(() => {
+    setPanelOpen(false);
+    setSearchOpen(null);
+    setOpen(null);
+    if (planningRef.current) closePlanning();
+    else setPlanning(true);
+  }, [closePlanning]);
+
+  // Airport page actions: Direct to (from your position) and Add to route (into the nearest leg).
+  const airportActions = useMemo(
+    () => ({
+      onDirectTo: (a: AirportTarget) => {
+        const dest: Waypoint = { type: 'airport', ident: a.ident, name: a.name, lon: a.lon, lat: a.lat, elevation: a.elevation };
+        const here = startCenter?.fix ? startCenter.center : null;
+        const from: Waypoint | null = here ? { type: 'user', ident: 'GPS', name: 'Present position', lon: here[0], lat: here[1] } : null;
+        const next = withWaypoints(routeRef.current, from ? [from, dest] : [dest]);
+        setRoute({ ...next, activeLeg: 0 });
+        setOpen(null);
+        setPlanning(true);
+        if (from) fitRoute(routeBounds([from, dest]));
+      },
+      onAddToRoute: (a: AirportTarget) => {
+        const placed = placeFromMap(
+          routeRef.current,
+          { ident: a.ident, name: a.name, lon: a.lon, lat: a.lat, elevation: a.elevation, type: 'airport' },
+          { after: selectedRef.current, legSlopNm: 15 },
+        );
+        if (placed.existing) setSelected(placed.index);
+        else setRoute(placed.plan);
+        setPlanning(true);
+      },
+    }),
+    [setRoute, startCenter, fitRoute],
+  );
+
   const installed = useMemo(() => Object.values(installedById), [installedById]);
   const mapStyle = useMemo(() => buildMapStyle(installed), [installed]);
 
   // Offline (or "use downloaded maps only"), draw the downloaded regions instead of R2.
   const offline = net.isInternetReachable === false;
   const useDownloaded = installed.length > 0 && (offline || filters.preferDownloaded);
-  const top = insets.top + 8;
 
   return (
     <View style={styles.fill}>
       <MapLibreMap
         ref={mapRef}
         style={styles.fill}
-        onPress={(e) => void onMapPress(e.nativeEvent.point)}
+        onPress={(e) => void onMapPress(e.nativeEvent.point, e.nativeEvent.lngLat as [number, number])}
         mapStyle={mapStyle}
         compass
         scaleBar
@@ -329,74 +557,49 @@ export default function NativeMap() {
           airports={filters.airports}
           airspace={filters.airspace}
           sua={filters.sua}
-          navaids={filters.navaids}
+          navaids={filters.navaids || planning}
           airwaysLow={filters.airwaysLow}
           airwaysHigh={filters.airwaysHigh}
-          fixes={filters.fixes}
+          fixes={filters.fixes || planning}
         />
 
         {/* Live weather and TFRs on top (need signal; METARs/TFRs keep the last copy offline). */}
         <RouteLayers route={route} />
-        <LiveLayers metars={filters.metars} tfrs={filters.tfrs} radar={filters.radar} sigwx={filters.sigwx} />
+        <LiveLayers metars={filters.metars} tfrs={filters.tfrs} radar={filters.radar} sigwx={filters.sigwx} radarMinutesAgo={radarAgo} radarPreload={filters.radar && radarAgo !== 0} />
       </MapLibreMap>
 
-      {/* Buttons sit top-right: on iPad the window controls take the top-left corner. */}
-      <View style={[styles.topBar, { top }]} pointerEvents="box-none">
+      {/* Slim top bar (top-right: on iPad the window controls take the top-left corner). */}
+      <View style={[styles.topBar, { top, left: layout.mapLeft + RAIL_W + 8, right: layout.mapRight }]} pointerEvents="box-none">
         {useDownloaded && (
           <View style={[styles.chip, styles.badge]}>
             <Text style={styles.badgeText}>{offline ? 'Offline · downloaded maps' : 'Downloaded maps'}</Text>
           </View>
         )}
-        <Pressable
-          onPress={() => {
-            setPanelOpen(false);
-            setSearchOpen(null);
-            setOpen(null);
-            setPlanning((p) => !p);
-          }}
-          style={[styles.chip, planning && styles.chipOn]}
-          accessibilityRole="button"
-          accessibilityLabel="Flight plan"
-        >
+        <View style={styles.flex} />
+        <Pressable onPress={togglePlanning} style={[styles.chip, planning && styles.chipPlan]} accessibilityRole="button" accessibilityLabel="Flight plan">
           <Text style={[styles.chipText, planning && styles.chipTextOn]}>Plan</Text>
         </Pressable>
-        <Pressable onPress={() => void openSearch()} style={styles.chip} accessibilityRole="button" accessibilityLabel="Search airports">
-          <Text style={styles.chipText}>Search</Text>
-        </Pressable>
-        <Pressable
-          onPress={() => void onLocate()}
-          style={[styles.chip, locating && styles.chipOn]}
-          accessibilityRole="button"
-          accessibilityLabel={locating ? (follow ? 'Stop showing my position' : 'Follow my position') : 'Show my position'}
-        >
-          <Text style={[styles.chipText, locating && styles.chipTextOn]}>{locating && !follow ? 'Follow' : 'GPS'}</Text>
-        </Pressable>
-        <Pressable
-          onPress={() => update({ sectional: !filters.sectional })}
-          style={[styles.chip, filters.sectional && styles.chipOn]}
-          accessibilityRole="switch"
-          accessibilityState={{ checked: filters.sectional }}
-        >
-          <Text style={[styles.chipText, filters.sectional && styles.chipTextOn]}>Sectional</Text>
-        </Pressable>
-        <Pressable
-          onPress={() => {
-            setSearchOpen(null);
-            setPanelOpen((o) => !o);
-          }}
-          style={[styles.chip, panelOpen && styles.chipOn]}
-          accessibilityRole="button"
-          accessibilityLabel="Map layers"
-        >
-          <Text style={[styles.chipText, panelOpen && styles.chipTextOn]}>Layers</Text>
+        <Pressable onPress={() => void openSearch()} style={[styles.chip, styles.searchChip]} accessibilityRole="search" accessibilityLabel="Search airports">
+          <Text style={styles.searchText}>⌕  Airport, navaid, fix</Text>
         </Pressable>
         <View style={styles.chip}>
           <SettingsButton />
         </View>
       </View>
 
+      {/* Tool rail on the left edge: layers, radar, sectional, position, zoom. */}
+      <View style={[styles.rail, { top: layout.railTop, left: layout.mapLeft }]}>
+        <RailButton label="Layers" icon="≡" on={panelOpen} onPress={() => (setSearchOpen(null), setPanelOpen((o) => !o))} />
+        <RailButton label="Radar" icon="☂" on={filters.radar} onPress={() => update({ radar: !filters.radar })} />
+        <RailButton label="Sectional" icon="▦" on={filters.sectional} onPress={() => update({ sectional: !filters.sectional })} />
+        <RailButton label={locating ? (follow ? 'Stop following' : 'Follow') : 'My position'} icon="➤" on={locating} onPress={() => void onLocate()} />
+        <View style={styles.railRule} />
+        <RailButton label="Zoom in" icon="+" onPress={() => void zoomBy(1)} />
+        <RailButton label="Zoom out" icon="−" onPress={() => void zoomBy(-1)} />
+      </View>
+
       {panelOpen && (
-        <View style={[styles.panelWrap, { top: top + 52 }]} pointerEvents="box-none">
+        <View style={[styles.floating, { top: layout.railTop, left: layout.mapLeft + RAIL_W + 10 }]} pointerEvents="box-none">
           <FiltersPanel
             aviationStatus={aviation.status}
             hasDownloads={installed.length > 0}
@@ -404,13 +607,13 @@ export default function NativeMap() {
             onChange={update}
             onReset={reset}
             onClose={() => setPanelOpen(false)}
-            maxHeight={height - top - 52 - insets.bottom - 100}
+            maxHeight={height - layout.railTop - insets.bottom - 80}
           />
         </View>
       )}
 
       {searchOpen && (
-        <View style={[styles.panelWrap, { top: top + 52 }]} pointerEvents="box-none">
+        <View style={[styles.panelWrap, { top: top + 52, right: layout.mapRight }]} pointerEvents="box-none">
           <AirportSearch
             near={searchOpen}
             maxHeight={height - top - 52 - insets.bottom - 100}
@@ -425,61 +628,94 @@ export default function NativeMap() {
         </View>
       )}
 
-      {planning && !open && (
-        <View style={[styles.sheetWrap, { top: top + 52, bottom: insets.bottom + 8 }]} pointerEvents="box-none">
-          <RoutePlanner
-            route={route}
+      {/* Planning: route strip over the map area, profile / nav log under it. */}
+      {planning ? (
+        <View style={[styles.stripWrap, { top: top + 52, left: layout.mapLeft, right: layout.mapRight }]} pointerEvents="box-none">
+          <RouteStrip
+            plan={route}
+            model={model}
             onChange={setRoute}
-            onClose={() => setPlanning(false)}
+            selected={selected}
+            onSelect={setSelected}
+            drawer={drawer}
+            onDrawer={setDrawer}
+            onEdit={() => setEditOpen((o) => !o)}
+            onZoom={() => fitRoute(routeBounds(route.waypoints))}
+            onClose={closePlanning}
             near={startCenter?.center ?? START.center}
-            onFocus={([w, s, e, n]) => cameraRef.current?.fitBounds([w, s, e, n], { padding: { top: 120, bottom: 60, left: 60, right: width >= 900 ? 480 : 60 }, duration: 800 })}
           />
         </View>
-      )}
-      {open?.kind === 'airport' && (
-        <View style={[styles.sheetWrap, { top: top + 52, bottom: insets.bottom + 8 }]} pointerEvents="box-none">
-          <AirportPanel ident={open.ident} onClose={() => setOpen(null)} />
+      ) : null}
+      {planning && drawer && layout.drawerH > 0 ? (
+        <View style={[styles.drawerWrap, { bottom: layout.bottom, height: layout.drawerH, left: layout.mapLeft, right: layout.mapRight }]}>
+          <RouteDrawer plan={route} model={model} tab={drawer} onTab={setDrawer} onChange={setRoute} />
         </View>
-      )}
-      {open?.kind === 'tfr' && (
-        <View style={[styles.sheetWrap, { top: top + 52, bottom: insets.bottom + 8 }]} pointerEvents="box-none">
-          <TfrPanel
-            list={open.list}
-            index={open.index}
-            onSelect={(index) => setOpen({ ...open, index })}
-            onClose={() => setOpen(null)}
-          />
-        </View>
-      )}
+      ) : null}
 
-      {chart && (
-        // Page-shaped on the left (the airport screen stays open on the right); full width on phones.
-        <View
-          style={[
-            styles.chartWrap,
-            { top: top + 52, bottom: insets.bottom + 8, width: width >= 900 ? Math.min(width - 470, (height - top - 60) * 0.75) : width - 24 },
-          ]}
-        >
+      {filters.radar ? (
+        <View style={[styles.radarWrap, { bottom: layout.radarBottom, left: layout.mapLeft + RAIL_W + 10, right: layout.mapRight }]} pointerEvents="box-none">
+          <RadarSlot value={radarAgo} onChange={setRadarAgo} />
+        </View>
+      ) : null}
+
+      {/* Side column (landscape) / bottom sheet (portrait): planner form, airport page, TFR. */}
+      {layout.panel ? (
+        <View style={[styles.panelBox, layout.panelStyle]} pointerEvents="box-none">
+          {layout.panel === 'airport' && open?.kind === 'airport' ? (
+            <AirportPanel ident={open.ident} onClose={() => setOpen(null)} {...airportActions} />
+          ) : layout.panel === 'tfr' && open?.kind === 'tfr' ? (
+            <TfrPanel list={open.list} index={open.index} onSelect={(index) => setOpen({ ...open, index })} onClose={() => setOpen(null)} />
+          ) : layout.panel === 'planner' ? (
+            <RoutePlanner route={route} onChange={setRoute} onClose={() => setEditOpen(false)} near={startCenter?.center ?? START.center} onFocus={fitRoute} />
+          ) : null}
+        </View>
+      ) : null}
+
+      {/* Charts: upright in the right column (landscape); full height with a map inset (portrait). */}
+      {chart ? (
+        <View style={[styles.chartBox, layout.chartStyle]}>
           <ChartViewer chart={chart} />
+          {chartSwapped ? (
+            <Pressable style={StyleSheet.absoluteFill} onPress={() => setChartSwapped(false)} accessibilityRole="button" accessibilityLabel="Show the chart" />
+          ) : null}
         </View>
-      )}
+      ) : null}
 
-      {/* Zoom: bottom-left, clear of the panels on the right. */}
-      <View style={[styles.zoom, { bottom: insets.bottom + 44 }]}>
-        <Pressable onPress={() => void zoomBy(1)} style={styles.zoomButton} accessibilityRole="button" accessibilityLabel="Zoom in" hitSlop={4}>
-          <Text style={styles.zoomText}>+</Text>
-        </Pressable>
-        <View style={styles.zoomDivider} />
-        <Pressable onPress={() => void zoomBy(-1)} style={styles.zoomButton} accessibilityRole="button" accessibilityLabel="Zoom out" hitSlop={4}>
-          <Text style={styles.zoomText}>−</Text>
-        </Pressable>
-      </View>
+      {layout.inset ? (
+        <MapInset
+          mapStyle={mapStyle}
+          route={route}
+          area={{ top: top + 52, bottom: layout.bottom, left: 0, right: 0 }}
+          focus={chart && chartAt ? { center: chartAt, zoom: 12 } : undefined}
+          showPosition={locating}
+          label={chart ? 'Map · tap to swap' : 'Map · tap to open'}
+          onPress={() => (chart ? setChartSwapped(true) : (setEditOpen(false), setOpen(null)))}
+          width={Math.min(300, width * 0.42)}
+          height={Math.min(220, height * 0.24)}
+        />
+      ) : null}
 
       {failed && !offline && (
         <View style={[styles.error, { bottom: insets.bottom + 16 }]}>
           <Text style={styles.errorText}>The map could not load. Check your connection and try again.</Text>
         </View>
       )}
+    </View>
+  );
+}
+
+function RailButton({ label, icon, on, onPress }: { label: string; icon: string; on?: boolean; onPress: () => void }) {
+  return (
+    <Pressable onPress={onPress} style={[styles.railBtn, on && styles.railBtnOn]} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected: !!on }} hitSlop={2}>
+      <Text style={[styles.railIcon, on && styles.railIconOn]}>{icon}</Text>
+    </Pressable>
+  );
+}
+
+function RadarSlot({ value, onChange }: { value: number; onChange: (minutesAgo: number) => void }) {
+  return (
+    <View style={styles.radarBar}>
+      <RadarTimeline value={value} onChange={onChange} />
     </View>
   );
 }
@@ -513,6 +749,36 @@ const styles = StyleSheet.create({
   badge: { backgroundColor: '#1a1f26' },
   badgeText: { fontSize: 13, fontWeight: '600', color: '#fff' },
   chartWrap: { position: 'absolute', left: 12 },
+  flex: { flex: 1 },
+  chipPlan: { backgroundColor: '#a0169f' },
+  searchChip: { minWidth: 220 },
+  searchText: { fontSize: 15, color: '#7a8392' },
+  rail: {
+    position: 'absolute',
+    width: RAIL_W,
+    paddingVertical: 4,
+    alignItems: 'center',
+    gap: 2,
+    backgroundColor: 'rgba(255,255,255,0.95)',
+    borderRadius: 14,
+    shadowColor: '#000',
+    shadowOpacity: 0.15,
+    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 1 },
+    elevation: 2,
+  },
+  railBtn: { width: 44, height: 44, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  railBtnOn: { backgroundColor: '#208AEF' },
+  railIcon: { fontSize: 20, color: '#1a1f26' },
+  railIconOn: { color: '#fff' },
+  railRule: { width: 28, height: StyleSheet.hairlineWidth, backgroundColor: '#d0d5dc', marginVertical: 4 },
+  floating: { position: 'absolute' },
+  radarWrap: { position: 'absolute', alignItems: 'flex-start' },
+  radarBar: { width: '100%', maxWidth: 560 },
+  panelBox: { alignItems: 'flex-end' },
+  chartBox: { borderRadius: 16, overflow: 'hidden' },
+  stripWrap: { position: 'absolute', left: 12, right: 12 },
+  drawerWrap: { position: 'absolute', left: 12, right: 12 },
   zoom: {
     position: 'absolute',
     left: 12,

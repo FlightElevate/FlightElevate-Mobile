@@ -2,7 +2,8 @@ import { memo, useMemo } from 'react';
 import { GeoJSONSource, Layer } from '@maplibre/maplibre-react-native';
 
 import type { FlightPlanState } from './flightPlan';
-import { buildRouteGeo } from './routeGeo';
+import { useRouteHints } from './hints';
+import { buildRouteGeo, greatCircle } from './routeGeo';
 
 // Same colours as the website's light map theme: the route is magenta, legs already flown grey.
 const C = { route: '#d81bd8', casing: '#ffffff', past: '#8b929c', halo: '#ffffff' };
@@ -34,6 +35,32 @@ type Props = { route: FlightPlanState };
 export const RouteLayers = memo(function RouteLayers({ route }: Props) {
   const { waypoints, activeLeg } = route;
   const geo = useMemo(() => buildRouteGeo(waypoints, activeLeg), [waypoints, activeLeg]);
+  const hints = useRouteHints();
+  // Legs the parser couldn't join (only while the route is the one they were found for).
+  const bad = useMemo(() => {
+    const features = (hints.route === route.route ? hints.badLegs : []).flatMap(([a, b]) => {
+      const i = waypoints.findIndex((w, k) => k > 0 && waypoints[k - 1].ident === a && w.ident === b);
+      if (i < 1) return [];
+      const p = waypoints[i - 1];
+      const q = waypoints[i];
+      return [{ type: 'Feature' as const, properties: {}, geometry: { type: 'LineString' as const, coordinates: greatCircle([p.lon, p.lat], [q.lon, q.lat]) } }];
+    });
+    return { type: 'FeatureCollection' as const, features };
+  }, [hints.route, hints.badLegs, route.route, waypoints]);
+  // Where a typed waypoint would go: dashed lines to it from its neighbours, and a hollow point.
+  const preview = useMemo(() => {
+    const pv = hints.preview;
+    const lines: [number, number][][] = [];
+    if (pv?.from) lines.push(greatCircle([pv.from.lon, pv.from.lat], [pv.point.lon, pv.point.lat]));
+    if (pv?.to) lines.push(greatCircle([pv.point.lon, pv.point.lat], [pv.to.lon, pv.to.lat]));
+    return {
+      lines: { type: 'FeatureCollection' as const, features: lines.map((coordinates) => ({ type: 'Feature' as const, properties: {}, geometry: { type: 'LineString' as const, coordinates } })) },
+      point: {
+        type: 'FeatureCollection' as const,
+        features: pv ? [{ type: 'Feature' as const, properties: { name: pv.point.ident }, geometry: { type: 'Point' as const, coordinates: [pv.point.lon, pv.point.lat] } }] : [],
+      },
+    };
+  }, [hints.preview]);
   const sortKey = byState(2, 1, 0);
 
   return (
@@ -74,6 +101,34 @@ export const RouteLayers = memo(function RouteLayers({ route }: Props) {
             } as never
           }
           paint={{ 'text-color': C.route, 'text-halo-color': C.halo, 'text-halo-width': 2 }}
+        />
+      </GeoJSONSource>
+      <GeoJSONSource id="fe-route-bad" data={bad as never}>
+        <Layer
+          id="fe-route-bad-line"
+          type="line"
+          layout={{ 'line-cap': 'butt' } as never}
+          paint={{ 'line-color': '#e24b4a', 'line-width': 5, 'line-dasharray': [1.6, 1.2] } as never}
+        />
+      </GeoJSONSource>
+      <GeoJSONSource id="fe-route-preview" data={preview.lines as never}>
+        <Layer
+          id="fe-route-preview-line"
+          type="line"
+          paint={{ 'line-color': C.route, 'line-width': 3, 'line-dasharray': [2, 1.5], 'line-opacity': 0.9 } as never}
+        />
+      </GeoJSONSource>
+      <GeoJSONSource id="fe-route-preview-point" data={preview.point as never}>
+        <Layer
+          id="fe-route-preview-circle"
+          type="circle"
+          paint={{ 'circle-radius': 6, 'circle-color': '#ffffff', 'circle-stroke-color': C.route, 'circle-stroke-width': 2.5 } as never}
+        />
+        <Layer
+          id="fe-route-preview-label"
+          type="symbol"
+          layout={{ 'text-field': ['get', 'name'], 'text-font': FONT, 'text-size': 12, 'text-offset': [0, 1.2], 'text-anchor': 'top' } as never}
+          paint={{ 'text-color': C.route, 'text-halo-color': C.halo, 'text-halo-width': 1.5 }}
         />
       </GeoJSONSource>
       <GeoJSONSource id="fe-route-points" data={geo.points}>
