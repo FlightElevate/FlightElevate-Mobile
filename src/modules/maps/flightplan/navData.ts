@@ -6,6 +6,8 @@ import { File, Paths } from 'expo-file-system';
 
 import { WEB_URL } from '@/config';
 
+import { derived, yieldToUi } from '../aviation/derivedCache';
+
 import type { Waypoint } from './flightPlan';
 import type { NavData } from './routeParser';
 
@@ -81,12 +83,68 @@ export function buildNavData(nav: FeatureCollection, fix: FeatureCollection, awy
   return { byIdent, byPoint, airways };
 }
 
+// Compact copy of the three files, saved on the device (aviation/navindex.json): about a
+// third of the size and no GeoJSON nesting, so later loads parse quickly and typing stays smooth.
+type NavPoint = [ident: string, type: 0 | 1, lon: number, lat: number, name: string, kind: string, freq: string, magvar: number | null];
+type NavSeg = [ident: string, lon1: number, lat1: number, lon2: number, lat2: number];
+type CompactNav = { p: NavPoint[]; a: NavSeg[] };
+
+function toCompact(nav: FeatureCollection, fix: FeatureCollection, awy: FeatureCollection): CompactNav {
+  const p: NavPoint[] = [];
+  const add = (f: Feature, type: 0 | 1) => {
+    const q = f.properties || {};
+    const c = f.geometry?.coordinates as [number, number] | undefined;
+    const ident = str(q.ident);
+    if (!ident || typeof c?.[0] !== 'number' || typeof c?.[1] !== 'number') return;
+    p.push([ident, type, c[0], c[1], str(q.name), str(q.kind) || str(q.type), str(q.freq), typeof q.magvar === 'number' ? q.magvar : null]);
+  };
+  nav.features.forEach((f) => add(f, 0));
+  fix.features.forEach((f) => add(f, 1));
+  const a: NavSeg[] = [];
+  for (const f of awy.features) {
+    const id = str(f.properties?.ident);
+    const c = f.geometry?.type === 'LineString' ? (f.geometry.coordinates as [number, number][]) : null;
+    if (!id || !c || c.length < 2) continue;
+    a.push([id, c[0][0], c[0][1], c[c.length - 1][0], c[c.length - 1][1]]);
+  }
+  return { p, a };
+}
+
+function fromCompact({ p, a }: CompactNav): FeatureCollection[] {
+  const nav: Feature[] = [];
+  const fix: Feature[] = [];
+  for (const [ident, type, lon, lat, name, kind, freq, magvar] of p) {
+    (type === 0 ? nav : fix).push({ properties: { ident, name, kind, freq, magvar }, geometry: { type: 'Point', coordinates: [lon, lat] } });
+  }
+  const awy: Feature[] = a.map(([ident, x1, y1, x2, y2]) => ({
+    properties: { ident },
+    geometry: { type: 'LineString', coordinates: [[x1, y1], [x2, y2]] },
+  }));
+  return [{ features: nav }, { features: fix }, { features: awy }];
+}
+
 let navData: Promise<NavData> | undefined;
 /** Loaded once; tried again next time if nothing could be read at all. */
 export function loadNavData(): Promise<NavData> {
-  navData ??= Promise.all([readDataset('navaids'), readDataset('fixes'), readDataset('airways')]).then(([nav, fix, awy]) => {
-    if (!nav.features.length && !fix.features.length && !awy.features.length) navData = undefined;
+  navData ??= (async () => {
+    const compact = await derived('navindex', ['navaids.geojson', 'fixes.geojson', 'airways.geojson'], async () => {
+      const nav = await readDataset('navaids');
+      await yieldToUi();
+      const fix = await readDataset('fixes');
+      await yieldToUi();
+      const awy = await readDataset('airways');
+      await yieldToUi();
+      return toCompact(nav, fix, awy);
+    });
+    await yieldToUi();
+    if (!compact.p.length && !compact.a.length) navData = undefined;
+    const [nav, fix, awy] = fromCompact(compact);
     return buildNavData(nav, fix, awy);
-  });
+  })();
   return navData;
+}
+
+/** Start loading in the background (e.g. when the planner opens) so the first route parses at once. */
+export function preloadNavData() {
+  void loadNavData().catch(() => {});
 }

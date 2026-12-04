@@ -8,6 +8,7 @@ import { File, Paths } from 'expo-file-system';
 
 import { WEB_URL } from '@/config';
 
+import { derived, yieldToUi } from './derivedCache';
 import { distanceNm } from './navMath';
 
 /** L large, M medium, S small, W seaplane base. */
@@ -108,9 +109,15 @@ async function fromWebsite(): Promise<AirportEntry[] | null> {
 let airportIndex: Promise<IndexedAirport[]> | undefined;
 export function loadAirportIndex(): Promise<IndexedAirport[]> {
   airportIndex ??= (async () => {
-    const list = (await fromSavedFile()) ?? (await fromWebsite());
-    if (!list) airportIndex = undefined;
-    return (list ?? []).map(toIndexed);
+    // Compact rows saved on the device (aviation/airportindex.json), rebuilt when airports.geojson
+    // changes: much smaller than the GeoJSON, so search is ready quickly without blocking typing.
+    const rows = await derived<AirportRow[]>('airportindex', ['airports.geojson'], async () => {
+      const list = (await fromSavedFile()) ?? (await fromWebsite());
+      return (list ?? []).map((a): AirportRow => [a.ident, a.iata || null, a.name, a.kind, a.lon, a.lat, a.elevation ?? null]);
+    });
+    if (!rows.length) airportIndex = undefined;
+    await yieldToUi();
+    return rows.map(([ident, iata, name, kind, lon, lat, elevation]) => toIndexed({ ident, iata: iata || '', name, kind, lon, lat, elevation: elevation ?? null }));
   })();
   return airportIndex;
 }

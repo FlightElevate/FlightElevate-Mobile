@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { LogBox, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import {
   Camera,
   Layer,
@@ -26,7 +26,7 @@ import TfrPanel, { type TfrListItem } from './TfrPanel';
 import { useAviationData } from './aviationData';
 import FiltersPanel from './FiltersPanel';
 import { filterForLayer, FILTERABLE_LAYERS, useMapFilters } from './mapFilters';
-import { BASEMAP_LAYERS, buildMapStyle, regionId, SECTIONAL_SOURCE_ID } from './mapStyle';
+import { BASEMAP_LAYERS, buildMapStyle, OVERLAY_ANCHOR_ID, regionId, SECTIONAL_SOURCE_ID } from './mapStyle';
 import { useInstalledRegions } from './offlineRegions';
 
 // Before any GPS fix: centre of the continental US, zoomed out far enough to see it all.
@@ -52,6 +52,10 @@ function firstFix(): Promise<GeolocationPosition | undefined> {
     LocationManager.getCurrentPosition().then((p) => p && finish(p), () => {});
   });
 }
+
+// MapLibre occasionally logs this while panning when a tile request is cancelled mid-read; the
+// tile loads on the next request and the file is fine. Only hides the development banner.
+LogBox.ignoreLogs(['Error parsing PMTiles directory']);
 
 const NEAR_ME_ZOOM = 9;
 const LAST_POSITION_KEY = 'map.lastPosition.v1';
@@ -101,7 +105,7 @@ const SectionalLayer = memo(function SectionalLayer({
 }) {
   const layout = useMemo(() => ({ visibility: visible ? ('visible' as const) : ('none' as const) }), [visible]);
   const paint = useMemo(() => ({ 'raster-opacity': opacity, 'raster-fade-duration': 120 }), [opacity]);
-  return <Layer id={id} type="raster" source={source} layout={layout} paint={paint} />;
+  return <Layer id={id} type="raster" source={source} beforeId={OVERLAY_ANCHOR_ID} layout={layout} paint={paint} />;
 });
 
 /** The real map (iOS and Android). The web build uses NativeMap.web.tsx instead. */

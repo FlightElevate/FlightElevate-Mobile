@@ -23,6 +23,9 @@ const FLAVOR = {
 /** Source id of the FAA sectional chart; NativeMap adds its layer and shows or hides it. */
 export const SECTIONAL_SOURCE_ID = 'sectional';
 
+/** Empty layer between the base map (+ sectional) and the overlays. */
+export const OVERLAY_ANCHOR_ID = 'fe-overlay-anchor';
+
 /** The basemap's layers (roads, water, labels...), which the filters show and hide. */
 export const BASEMAP_LAYERS = layers('world', FLAVOR, { lang: 'en' });
 
@@ -77,6 +80,9 @@ export function buildMapStyle(regions: InstalledRegion[]): StyleSpec {
     glyphs: GLYPHS_URL,
     sprite: SPRITE_URL,
     sources,
-    layers: [...BASEMAP_LAYERS, ...regionLayers],
+    // Invisible marker at the top of the base map. The sectional is always inserted just below it
+    // and every overlay (airspace, airports, route, weather) is added above it, so the chart can
+    // never end up covering them, even after the style reloads (e.g. when a region downloads).
+    layers: [...BASEMAP_LAYERS, ...regionLayers, { id: OVERLAY_ANCHOR_ID, type: 'background', paint: { 'background-opacity': 0 } }],
   } as StyleSpec;
 }

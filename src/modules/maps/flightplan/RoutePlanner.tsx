@@ -21,7 +21,7 @@ import {
   type Waypoint,
 } from './flightPlan';
 import FuelPanel from './FuelPanel';
-import { loadNavData } from './navData';
+import { loadNavData, preloadNavData } from './navData';
 import { Button, cardStyle, COLORS, Empty, NumInput, Note, Row, SectionTitle, Segmented, TRow, zulu } from './PlannerBits';
 import { AltitudesSection, ProfileSection } from './ProfilePanels';
 import { flyProfile, performanceOf } from './profile';
@@ -71,14 +71,23 @@ export default function RoutePlanner({ route: plan, onChange, onClose, near, onF
   planRef.current = plan;
   const wps = plan.waypoints;
 
+  // Load the airport and nav indexes in the background once the panel has opened, so the
+  // first route parses at once and the opening animation stays smooth.
   useEffect(() => {
     let live = true;
-    loadAirportIndex().then(
-      (list) => live && setIndex(list),
-      () => {},
-    );
+    // After the panel has opened (idle time), so the opening stays smooth.
+    const idle = typeof requestIdleCallback === 'function' ? requestIdleCallback : (fn: () => void) => setTimeout(fn, 50) as unknown as number;
+    const cancelIdle = typeof cancelIdleCallback === 'function' ? cancelIdleCallback : (id: number) => clearTimeout(id);
+    const task = idle(() => {
+      loadAirportIndex().then(
+        (list) => live && setIndex(list),
+        () => {},
+      );
+      preloadNavData();
+    });
     return () => {
       live = false;
+      cancelIdle(task);
     };
   }, []);
 
