@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { LogBox, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { LogBox, PanResponder, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import {
   Camera,
   Layer,
@@ -71,13 +71,18 @@ const LAST_POSITION_KEY = 'map.lastPosition.v1';
 // Layers a tap can open: airports (and their labels), METAR stations, TFRs.
 const AIRPORT_LAYERS = ['fe-airports-major', 'fe-airports-minor', 'fe-airports-major-label', 'fe-airports-minor-label'];
 /** Route strip height (two rows) and the bottom panel height, landscape iPad. */
-const STRIP_H = 104;
 const DRAWER_H = (screenH: number) => Math.round(Math.min(320, Math.max(220, screenH * 0.3)));
 /** Width of the tool rail on the left edge. */
 const RAIL_W = 52;
 /** Show the small map inset when panels leave less than this share of the screen as map. */
 const INSET_BELOW = 0.35;
 type SidePanel = 'airport' | 'tfr' | 'planner' | null;
+/** Airport sheet heights (portrait / phone): header only, half, nearly full. Remembered between airports. */
+type SheetStop = 'peek' | 'half' | 'full';
+const SHEET_ORDER: SheetStop[] = ['peek', 'half', 'full'];
+let lastSheetStop: SheetStop = 'half';
+/** Route strip height: phones put the buttons on their own row. */
+const stripHeight = (screenW: number) => (screenW < 600 ? 150 : 104);
 const NAVAID_LAYERS = ['fe-navaids-point', 'fe-navaids-label'];
 const FIX_LAYERS = ['fe-fixes-point', 'fe-fixes-label'];
 const TAPPABLE = [...AIRPORT_LAYERS, 'fe-metars-circle', 'fe-tfrs-fill'];
@@ -157,6 +162,8 @@ export default function NativeMap() {
   const chart = useOpenChart();
   const mapRef = useRef<MapRef>(null);
   const cameraRef = useRef<CameraRef>(null);
+  // Slides the map so a just-opened airport sits in view above the sheet (set after the layout below).
+  const revealRef = useRef<(at: [number, number] | null) => void>(() => {});
 
   // Open centred on you: the last known position at once (works offline), then the GPS fix.
   // Shows your position dot without following; the GPS button follows track-up.
@@ -294,10 +301,13 @@ export default function NativeMap() {
     const airport = features.find((f) => typeof props(f).ident === 'string' && typeof props(f).kind === 'string');
     const station = features.find((f) => typeof props(f).cat === 'string' && typeof props(f).id === 'string');
     const tfrs = features.filter((f) => typeof props(f).notam === 'string');
+    const pointOf = (f: (typeof features)[number]) => (f.geometry?.type === 'Point' ? (f.geometry.coordinates as [number, number]) : null);
     if (airport && typeof props(airport).ident === 'string') {
       setOpen({ kind: 'airport', ident: props(airport).ident as string });
+      revealRef.current?.(pointOf(airport));
     } else if (station) {
       setOpen({ kind: 'airport', ident: props(station).id as string });
+      revealRef.current?.(pointOf(station));
     } else if (tfrs.length) {
       const seen = new Set<string>();
       const list = tfrs
@@ -309,6 +319,7 @@ export default function NativeMap() {
       // drawn at this zoom) opens the nearest airport.
       const near = lngLat ? await airportNear(lngLat) : null;
       setOpen(near ? { kind: 'airport', ident: near.ident } : null);
+      if (near) revealRef.current?.([near.lon, near.lat]);
     }
   }, [placeTapped, airportNear, setRoute]);
 
@@ -346,7 +357,7 @@ export default function NativeMap() {
       if (!b) return;
       const [w, so, e, n] = b;
       const padding = wide
-        ? { top: top + 52 + STRIP_H + 30, bottom: insets.bottom + (drawer ? DRAWER_H(height) + 40 : 60), left: 70, right: editOpen ? 480 : 70 }
+        ? { top: top + 52 + stripHeight(width) + 30, bottom: insets.bottom + (drawer ? DRAWER_H(height) + 40 : 60), left: 70, right: editOpen ? 480 : 70 }
         : { top: 120, bottom: 60, left: 60, right: width >= 900 ? 480 : 60 };
       cameraRef.current?.fitBounds([w, so, e, n], { padding, duration: 800 });
     },
@@ -384,9 +395,51 @@ export default function NativeMap() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chart?.url]);
 
+  const phone = width < 600;
+  const [sheetStop, setSheetStopState] = useState<SheetStop>(lastSheetStop);
+  const setSheetStop = useCallback((st: SheetStop) => {
+    lastSheetStop = st;
+    setSheetStopState(st);
+  }, []);
+  const [sheetDy, setSheetDy] = useState(0);
+  const sheetHeights = useMemo(
+    () => ({
+      peek: phone ? 196 : 240,
+      half: Math.round(height * 0.48),
+      full: Math.round(height - (insets.bottom + 8) - (insets.top + 64)),
+    }),
+    [phone, height, insets.top, insets.bottom],
+  );
+  const sheetPan = useMemo(() => {
+    // Settle at a stop: a flick picks the next one up or down, otherwise the nearest to where it was let go.
+    const settle = (dy: number, vy: number) => {
+      setSheetDy(0);
+      setSheetStopState((cur) => {
+        const h = sheetHeights[cur] - dy;
+        let i = SHEET_ORDER.reduce((best, st, k) => (Math.abs(sheetHeights[st] - h) < Math.abs(sheetHeights[SHEET_ORDER[best]] - h) ? k : best), 0);
+        const from = SHEET_ORDER.indexOf(cur);
+        if (vy < -0.6) i = Math.max(i, Math.min(2, from + 1));
+        else if (vy > 0.6) i = Math.min(i, Math.max(0, from - 1));
+        lastSheetStop = SHEET_ORDER[i];
+        return SHEET_ORDER[i];
+      });
+    };
+    return PanResponder.create({
+      // Only vertical drags take over, so taps on the header's buttons still work.
+      onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dy) > 6 && Math.abs(g.dy) > Math.abs(g.dx),
+      // Claim it in the capture phase too, so a drag that starts on a header button still moves the sheet.
+      onMoveShouldSetPanResponderCapture: (_, g) => Math.abs(g.dy) > 8 && Math.abs(g.dy) > Math.abs(g.dx) * 1.5,
+      onPanResponderTerminationRequest: () => false,
+      onPanResponderMove: (_, g) => setSheetDy(g.dy),
+      onPanResponderRelease: (_, g) => settle(g.dy, g.vy),
+      // A drag interrupted by the system ends where it was, not back at the start.
+      onPanResponderTerminate: (_, g) => settle(g.dy, g.vy),
+    });
+  }, [sheetHeights]);
+
   const layout = useMemo(() => {
     const bottom = insets.bottom + 8;
-    const stripH = planning ? STRIP_H : 0;
+    const stripH = planning ? stripHeight(width) : 0;
     const side: SidePanel = open?.kind === 'airport' ? 'airport' : open?.kind === 'tfr' ? 'tfr' : planning && editOpen ? 'planner' : null;
     const panelW = Math.min(420, width - 24);
     if (wide) {
@@ -412,7 +465,14 @@ export default function NativeMap() {
     }
     // Portrait iPad and phones.
     const chartFull = !!chart && !chartSwapped;
-    const sheetH = side === 'planner' ? height - (top + 52 + stripH + 8) - bottom : side ? Math.round(height * 0.48) : 0;
+    const sheetH =
+      side === 'planner'
+        ? height - (top + 52 + stripH + 8) - bottom
+        : side === 'airport'
+          ? Math.max(120, Math.min(sheetHeights.full, sheetHeights[sheetStop] - sheetDy))
+          : side
+            ? sheetHeights.half
+            : 0;
     const drawerH = planning && drawer && !side ? Math.round(Math.min(300, height * 0.26)) : 0;
     const coverW = side ? panelW / width : 0;
     const coverH = (top + 52 + stripH + drawerH + (side ? sheetH : 0) + bottom) / height;
@@ -430,9 +490,18 @@ export default function NativeMap() {
       chartStyle: chartFull
         ? { position: 'absolute' as const, top: insets.top, bottom, left: 0, right: 0 }
         : { position: 'absolute' as const, left: 12, bottom: bottom + 8, width: 200, height: 260 }, // bottom-left: the airport sheet is bottom-right
-      inset: visible < INSET_BELOW,
+      // Only when the map is really hidden: a chart full screen, or the planner form filling a
+      // phone. Not for the airport page or a TFR: the map stays visible above those sheets.
+      inset: (chartFull || side === 'planner') && visible < INSET_BELOW,
     };
-  }, [wide, width, height, top, insets.top, insets.bottom, planning, drawer, editOpen, open, chart, chartSwapped]);
+  }, [wide, width, height, top, insets.top, insets.bottom, planning, drawer, editOpen, open, chart, chartSwapped, sheetHeights, sheetStop, sheetDy]);
+
+  revealRef.current = (at) => {
+    if (!at || wide) return; // Landscape: the airport page is a side column; the map is beside it.
+    const sheet = sheetHeights[lastSheetStop];
+    setFollow(false);
+    cameraRef.current?.easeTo({ center: at, padding: { top: top + 52, bottom: sheet + insets.bottom + 8, left: 0, right: 0 }, duration: 500 });
+  };
 
   const togglePlanning = useCallback(() => {
     setPanelOpen(false);
@@ -580,7 +649,7 @@ export default function NativeMap() {
           <Text style={[styles.chipText, planning && styles.chipTextOn]}>Plan</Text>
         </Pressable>
         <Pressable onPress={() => void openSearch()} style={[styles.chip, styles.searchChip]} accessibilityRole="search" accessibilityLabel="Search airports">
-          <Text style={styles.searchText}>⌕  Airport, navaid, fix</Text>
+          <Text style={styles.searchText} numberOfLines={1}>⌕  Airport, navaid, fix</Text>
         </Pressable>
         <View style={styles.chip}>
           <SettingsButton />
@@ -662,7 +731,7 @@ export default function NativeMap() {
       {layout.panel ? (
         <View style={[styles.panelBox, layout.panelStyle]} pointerEvents="box-none">
           {layout.panel === 'airport' && open?.kind === 'airport' ? (
-            <AirportPanel ident={open.ident} onClose={() => setOpen(null)} {...airportActions} />
+            <AirportPanel ident={open.ident} onClose={() => setOpen(null)} {...airportActions} compact={phone} dragHandlers={wide ? undefined : sheetPan.panHandlers} />
           ) : layout.panel === 'tfr' && open?.kind === 'tfr' ? (
             <TfrPanel list={open.list} index={open.index} onSelect={(index) => setOpen({ ...open, index })} onClose={() => setOpen(null)} />
           ) : layout.panel === 'planner' ? (
@@ -751,7 +820,7 @@ const styles = StyleSheet.create({
   chartWrap: { position: 'absolute', left: 12 },
   flex: { flex: 1 },
   chipPlan: { backgroundColor: '#a0169f' },
-  searchChip: { minWidth: 220 },
+  searchChip: { flexShrink: 1, minWidth: 0, maxWidth: 320 },
   searchText: { fontSize: 15, color: '#7a8392' },
   rail: {
     position: 'absolute',

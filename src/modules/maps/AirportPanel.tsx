@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type GestureResponderHandlers, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { openChart } from './ChartViewer';
+import RunwaySketch from './RunwaySketch';
 
 import {
   agoWords,
@@ -84,13 +85,25 @@ export default function AirportPanel({
   onClose,
   onDirectTo,
   onAddToRoute,
+  compact = false,
+  dragHandlers,
 }: {
   ident: string;
   onClose: () => void;
   onDirectTo?: (a: AirportTarget) => void;
   onAddToRoute?: (a: AirportTarget) => void;
+  /** Phones: a slimmer header (one-line weather, smaller buttons). */
+  compact?: boolean;
+  /** When the page is a draggable sheet: drag the header (and its handle) to resize it. */
+  dragHandlers?: GestureResponderHandlers;
 }) {
   const [tab, setTab] = useState<Tab>('info');
+  // The header shrinks to one line while the details are scrolled, giving them the room.
+  const [collapsed, setCollapsed] = useState(false);
+  const onBodyScroll = useCallback((e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const y = e.nativeEvent.contentOffset.y;
+    setCollapsed((c) => (c ? y > 4 : y > 28));
+  }, []);
   const [info] = useLoaded<AirportInfo | null>(loadAirportInfo, ident);
   const [weather, retryWeather] = useLoaded<StationWeather>(loadStationWeather, ident);
   const [notams, retryNotams] = useLoaded<NotamsResult>(loadNotams, ident);
@@ -114,9 +127,10 @@ export default function AirportPanel({
 
   return (
     <View style={styles.panel} accessibilityLabel={`${ident} airport`}>
-      <View style={styles.header}>
+      <View style={[styles.header, (compact || collapsed) && styles.headerCompact]} {...dragHandlers}>
+        {dragHandlers ? <View style={styles.handle} /> : null}
         <View style={styles.headerTop}>
-          <Text style={styles.ident}>{info?.ident || ident}</Text>
+          <Text style={[styles.ident, (compact || collapsed) && styles.identCompact]}>{info?.ident || ident}</Text>
           <View style={[styles.catChip, { backgroundColor: category ? CAT_COLORS[category] ?? '#64748b' : '#64748b' }]}>
             <Text style={styles.catText}>{category || 'No METAR'}</Text>
           </View>
@@ -125,27 +139,49 @@ export default function AirportPanel({
             <Text style={styles.closeText}>Done</Text>
           </Pressable>
         </View>
-        <Text style={styles.name} numberOfLines={2}>
-          {info?.name || (info === undefined ? 'Loading…' : '')}
-        </Text>
-        {(place || info?.elevation != null) && (
-          <Text style={styles.place}>
-            {place}
-            {info?.elevation != null ? `${place ? ' · ' : ''}${fmt(info.elevation)}' MSL` : ''}
-          </Text>
-        )}
-        <View style={styles.kpis}>
-          <Kpi label="Wind" value={decoded?.wind ? windWords(decoded.wind).replace(' at ', ' ').replace(' kts', ' kt') : '—'} />
-          <Kpi label="Ceiling" value={ceiling || '—'} />
-          <Kpi label="Visibility" value={vis || '—'} />
+        {!collapsed && (
+        <View style={styles.nameRow}>
+          <View style={styles.flex}>
+            <Text style={styles.name} numberOfLines={2}>
+              {info?.name || (info === undefined ? 'Loading…' : '')}
+            </Text>
+            {(place || info?.elevation != null) && (
+              <Text style={styles.place}>
+                {place}
+                {info?.elevation != null ? `${place ? ' · ' : ''}${fmt(info.elevation)}' MSL` : ''}
+              </Text>
+            )}
+          </View>
+          {info?.runways?.length ? (
+            <Pressable onPress={() => setTab('runways')} accessibilityRole="button" accessibilityLabel="Runway layout. Opens Runways.">
+              <RunwaySketch runways={info.runways} size={64} highlight={winds[0]?.ident} />
+            </Pressable>
+          ) : null}
         </View>
+        )}
+        {compact || collapsed ? (
+          // One line of weather instead of three boxes.
+          <Text style={styles.kpiLine} numberOfLines={1}>
+            {[
+              `Wind ${decoded?.wind ? windWords(decoded.wind).replace(' at ', ' ').replace(' kts', ' kt') : '—'}`,
+              `Ceiling ${ceiling || '—'}`,
+              `Vis ${vis || '—'}`,
+            ].join('   ·   ')}
+          </Text>
+        ) : (
+          <View style={styles.kpis}>
+            <Kpi label="Wind" value={decoded?.wind ? windWords(decoded.wind).replace(' at ', ' ').replace(' kts', ' kt') : '—'} />
+            <Kpi label="Ceiling" value={ceiling || '—'} />
+            <Kpi label="Visibility" value={vis || '—'} />
+          </View>
+        )}
         {(onDirectTo || onAddToRoute) && (
-          <View style={styles.actions}>
+          <View style={[styles.actions, (compact || collapsed) && styles.actionsCompact]}>
             {onDirectTo && (
               <Pressable
                 disabled={!target}
                 onPress={() => target && onDirectTo(target)}
-                style={[styles.actionBtn, styles.actionSolid, !target && styles.actionOff]}
+                style={[styles.actionBtn, (compact || collapsed) && styles.actionBtnCompact, styles.actionSolid, !target && styles.actionOff]}
                 accessibilityRole="button"
                 accessibilityLabel={`Direct to ${ident}`}
               >
@@ -156,7 +192,7 @@ export default function AirportPanel({
               <Pressable
                 disabled={!target}
                 onPress={() => target && onAddToRoute(target)}
-                style={[styles.actionBtn, styles.actionOutline, !target && styles.actionOff]}
+                style={[styles.actionBtn, (compact || collapsed) && styles.actionBtnCompact, styles.actionOutline, !target && styles.actionOff]}
                 accessibilityRole="button"
                 accessibilityLabel={`Add ${ident} to route`}
               >
@@ -184,14 +220,14 @@ export default function AirportPanel({
         ))}
       </ScrollView>
 
-      <ScrollView style={styles.flex} contentContainerStyle={styles.body}>
+      <ScrollView style={styles.flex} contentContainerStyle={styles.body} onScroll={onBodyScroll} scrollEventThrottle={32}>
         {tab === 'info' && <InfoTab info={info} supplement={supplement} onRetry={retrySupplement} />}
         {tab === 'metar' && <MetarTab weather={weather} decoded={decoded} onRetry={retryWeather} />}
         {tab === 'taf' && <TafTab weather={weather} taf={taf} tz={tz} onRetry={retryWeather} />}
         {tab === 'mos' && <MosTab ident={ident} tz={tz} />}
         {tab === 'forecast' && <ForecastTab ident={ident} info={info} />}
-        {tab === 'notams' && <NotamsTab result={notams} onRetry={retryNotams} />}
-        {tab === 'runways' && <RunwaysTab info={info} winds={winds} />}
+        {tab === 'notams' && <NotamsTab result={notams} onRetry={retryNotams} international={isInternational(info?.region, ident)} />}
+        {tab === 'runways' && <RunwaysTab info={info} winds={winds} wind={decoded?.wind} diagram={charts?.diagrams?.[0] ?? null} airport={charts?.key ?? ident} />}
         {tab === 'proc' && <ProceduresTab charts={charts} region={info?.region} onRetry={retryCharts} />}
         <Text style={styles.disclaimer}>
           For planning reference. Not for navigation. Weather: NOAA Aviation Weather Center, not an official briefing.
@@ -359,7 +395,7 @@ function TafTab({
           No signal: showing the copy saved {weather.savedAt ? agoWords(weather.savedAt, now) : 'earlier'}.
         </Note>
       )}
-      <H>Forecast (TAF){weather.taf?.station ? ` · ${weather.taf.station}` : ''}</H>
+      <H aside={taf?.periods?.[0] ? `times ${zoneOf(taf.periods[0].from, tz)}` : undefined}>Forecast (TAF){weather.taf?.station ? ` · ${weather.taf.station}` : ''}</H>
       {!weather.taf ? (
         <Muted>No TAF for this airport.</Muted>
       ) : (
@@ -531,21 +567,39 @@ function ForecastBody({ ident, pos }: { ident: string; pos: [number, number] | n
   );
 }
 
+// "5:30 PM GMT+5:30 Tomorrow" -> "Tomorrow 5:30 PM": the zone is shown once in the TAF heading.
+const ZONE = /^(GMT|UTC)([+-]\d{1,2}(:\d{2})?)?$|^[A-Z]{2,5}$/;
+const shortClock = (ms: number | null | undefined, tz: string | undefined, now: number) => {
+  const words = clockWords(ms, tz, now).split(' ');
+  const zone = words.filter((w) => ZONE.test(w) && w !== 'AM' && w !== 'PM');
+  const rest = words.filter((w) => !zone.includes(w));
+  const day: string[] = rest.filter((w) => w === 'Tomorrow' || w === 'Yesterday');
+  return [...day, ...rest.filter((w) => !day.includes(w))].join(' ');
+};
+/** The time zone abbreviation the TAF times are in ("GMT+5:30", "EST"). */
+const zoneOf = (ms: number | null | undefined, tz: string | undefined) =>
+  clockWords(ms, tz)
+    .split(' ')
+    .find((w) => ZONE.test(w) && w !== 'AM' && w !== 'PM') ?? '';
+
 function Period({ p, tz, now }: { p: TafPeriod; tz: string | undefined; now: number }) {
   const c = p.conditions;
-  const lines = [
+  // One line that wraps, instead of one line per item.
+  const line = [
     c.wind ? windWords(c.wind) : null,
     c.visibility,
     c.weather?.length ? c.weather.map(weatherWords).join(', ') : null,
     c.clouds?.length ? cloudLines(c.clouds).join(', ') : null,
     c.shear ? `Wind shear ${c.shear}` : null,
-  ].filter(Boolean);
+  ]
+    .filter(Boolean)
+    .join('  ·  ');
   return (
     <View style={styles.period}>
       <View style={styles.periodHead}>
         <Text style={styles.periodTime}>
           {p.kind === 'BECMG' ? 'Becoming ' : ''}
-          {clockWords(p.from, tz, now)} – {clockWords(p.to, tz, now)}
+          {shortClock(p.from, tz, now)} – {shortClock(p.to, tz, now)}
         </Text>
         {p.category ? (
           <View style={[styles.catChipSmall, { backgroundColor: CAT_COLORS[p.category] ?? '#64748b' }]}>
@@ -553,24 +607,39 @@ function Period({ p, tz, now }: { p: TafPeriod; tz: string | undefined; now: num
           </View>
         ) : null}
       </View>
-      {lines.map((l, i) => (
-        <Text key={i} style={styles.periodLine}>
-          {l}
-        </Text>
-      ))}
+      {line ? <Text style={styles.periodLine}>{line}</Text> : null}
       {p.temporary?.map((t, i) => (
         <Text key={`t-${i}`} style={styles.periodTemp}>
-          {t.label} {clockWords(t.from, tz, now)}–{clockWords(t.to, tz, now)}:{' '}
+          {t.label} {shortClock(t.from, tz, now)} – {shortClock(t.to, tz, now)}:{' '}
           {[t.conditions.wind ? windWords(t.conditions.wind) : null, t.conditions.visibility, t.conditions.weather?.map(weatherWords).join(', '), t.conditions.clouds?.length ? cloudLines(t.conditions.clouds).join(', ') : null]
             .filter(Boolean)
-            .join(' · ')}
+            .join('  ·  ')}
         </Text>
       ))}
     </View>
   );
 }
 
-function NotamsTab({ result, onRetry }: { result: NotamsResult | null | undefined; onRetry: () => void }) {
+/**
+ * Outside the US: the region's country (from airport info), else the identifier (K = contiguous US,
+ * PA/PH/PG/... = Alaska, Hawaii and the Pacific territories).
+ */
+function isInternational(region: string | null | undefined, ident: string): boolean {
+  const country = (region || '').split('-')[0].toUpperCase();
+  if (country) return country !== 'US';
+  return !/^(K|PA|PH|PG|PJ|PK|PM|PO|PP|PW|TJ|TI)/.test(ident.toUpperCase());
+}
+
+function NotamsTab({
+  result,
+  onRetry,
+  international,
+}: {
+  result: NotamsResult | null | undefined;
+  onRetry: () => void;
+  /** Airport outside the US: our NOTAMs come from the FAA and may be incomplete there. */
+  international: boolean;
+}) {
   if (result === undefined) return <Loading />;
   if (result === null) return <Unavailable what="NOTAMs" onRetry={onRetry} />;
   if (!result.available) return <Muted>{result.reason || 'NOTAMs are not available for this airport.'}</Muted>;
@@ -578,8 +647,10 @@ function NotamsTab({ result, onRetry }: { result: NotamsResult | null | undefine
   return (
     <>
       {result.stale && <Note>No signal: showing NOTAMs saved {result.savedAt ? agoWords(result.savedAt) : 'earlier'}.</Note>}
-      <H aside={`${list.length}`}>NOTAMs</H>
-      {list.length === 0 && <Muted>No current NOTAMs.</Muted>}
+      <H aside={international ? `International · ${list.length}` : `${list.length}`}>NOTAMs</H>
+      {list.length === 0 && (
+        <Muted>{international ? 'No NOTAMs on file for this airport. International NOTAMs here may be missing.' : 'No current NOTAMs.'}</Muted>
+      )}
       {list.map((n, i) => (
         <View key={`${n.id ?? n.number ?? i}`} style={styles.notam}>
           <Text style={styles.notamHead}>
@@ -594,17 +665,42 @@ function NotamsTab({ result, onRetry }: { result: NotamsResult | null | undefine
           )}
         </View>
       ))}
-      <Note>Always check the official FAA NOTAM source before flight.</Note>
+      <Note>
+        {international
+          ? "International airport: these NOTAMs are the FAA's copy and can be incomplete. Check the country's official NOTAM office (its AIS) before flight."
+          : 'Always check the official FAA NOTAM source before flight.'}
+      </Note>
     </>
   );
 }
 
-function RunwaysTab({ info, winds }: { info: AirportInfo | null | undefined; winds: ReturnType<typeof runwayWinds> }) {
+function RunwaysTab({
+  info,
+  winds,
+  wind,
+  diagram,
+  airport,
+}: {
+  info: AirportInfo | null | undefined;
+  winds: ReturnType<typeof runwayWinds>;
+  wind: Parameters<typeof RunwaySketch>[0]['wind'];
+  diagram: { url: string; name: string } | null;
+  airport: string;
+}) {
   if (info === undefined) return <Loading />;
   if (!info?.runways?.length) return <Muted>{info === null ? 'Runways are not available offline yet.' : 'No runways on file.'}</Muted>;
   const best = winds[0]?.ident;
   return (
     <>
+      <View style={styles.sketchBox}>
+        <RunwaySketch runways={info.runways} size={260} labels highlight={best} wind={wind} />
+        {diagram ? (
+          <Pressable onPress={() => openChart(diagram.url, `${airport} Airport diagram`)} style={styles.diagramLink} accessibilityRole="link">
+            <Text style={styles.link}>FAA airport diagram</Text>
+          </Pressable>
+        ) : null}
+        <Text style={styles.sketchNote}>Drawn to scale, north up. The runway end most into the wind is green.</Text>
+      </View>
       {winds.length > 0 && (
         <>
           <H aside="from the current METAR">Wind by runway</H>
@@ -787,7 +883,17 @@ const styles = StyleSheet.create({
   },
   header: { backgroundColor: '#1565c0', paddingHorizontal: 16, paddingTop: 12, paddingBottom: 14, gap: 4 },
   headerTop: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  nameRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  sketchBox: { alignItems: 'center', paddingVertical: 12, backgroundColor: '#f8fafc', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#e2e8f0' },
+  diagramLink: { paddingTop: 10 },
+  sketchNote: { fontSize: 12, color: '#64748b', paddingTop: 6, paddingHorizontal: 16, textAlign: 'center' },
   ident: { fontSize: 28, fontWeight: '800', color: '#fff', letterSpacing: 0.5 },
+  identCompact: { fontSize: 22 },
+  headerCompact: { paddingTop: 8, paddingBottom: 10 },
+  handle: { alignSelf: 'center', width: 40, height: 5, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.6)', marginBottom: 6 },
+  kpiLine: { color: '#fff', fontSize: 14, fontWeight: '600', marginTop: 4 },
+  actionsCompact: { marginTop: 8, gap: 8 },
+  actionBtnCompact: { paddingVertical: 6 },
   catChip: { borderRadius: 12, paddingHorizontal: 10, paddingVertical: 3 },
   catText: { color: '#fff', fontSize: 13, fontWeight: '700' },
   closeText: { color: '#fff', fontSize: 16, fontWeight: '600' },
@@ -853,11 +959,11 @@ const styles = StyleSheet.create({
   linkRow: { paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#eef1f4' },
   remark: { fontSize: 14, color: '#0f172a', paddingHorizontal: 16, paddingVertical: 6, lineHeight: 20 },
   period: { paddingHorizontal: 16, paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#eef1f4', gap: 3 },
-  periodHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  periodTime: { fontSize: 15, fontWeight: '700', color: '#0f172a' },
-  periodLine: { fontSize: 14, color: '#0f172a' },
+  periodHead: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
+  periodTime: { flex: 1, fontSize: 15, fontWeight: '700', color: '#0f172a' },
+  periodLine: { fontSize: 14, color: '#0f172a', lineHeight: 20 },
   periodTemp: { fontSize: 13, color: '#475569', fontStyle: 'italic' },
-  catChipSmall: { borderRadius: 10, paddingHorizontal: 8, paddingVertical: 2 },
+  catChipSmall: { flexShrink: 0, borderRadius: 10, paddingHorizontal: 8, paddingVertical: 2, marginTop: 1 },
   catTextSmall: { color: '#fff', fontSize: 12, fontWeight: '700' },
   notam: { paddingHorizontal: 16, paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#eef1f4', gap: 4 },
   notamHead: { fontSize: 13, fontWeight: '700', color: '#475569' },

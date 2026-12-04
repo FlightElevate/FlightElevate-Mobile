@@ -150,10 +150,10 @@ export default memo(function ProfileChart({ waypoints, terrain, profile, cruiseA
               {m.ident}
             </Text>
           ))}
-          <Text style={styles.summary}>
+          <Text style={styles.summary} numberOfLines={1}>
             Highest ground {fmt(chart.highest.ft)} ft
             {chart.minClear ? ` · lowest clearance ${fmt(chart.minClear.ft)} ft` : ''}
-            {!profile ? ' · set a cruise altitude to see the climb and descent' : ''}
+            {!profile ? ' · set a cruise altitude for climb and descent' : ''}
             {terrain === null ? ' · ground not available offline yet' : ''}
           </Text>
           {terrain === undefined ? (
@@ -179,7 +179,7 @@ const styles = StyleSheet.create({
   markLabel: { position: 'absolute', width: 80, textAlign: 'center', fontSize: 11, fontWeight: '700', color: COL.ink },
   phase: { position: 'absolute', width: 32, alignItems: 'center' },
   phaseText: { fontSize: 10, fontWeight: '800', color: COL.route },
-  summary: { position: 'absolute', left: PAD.left, top: 4, fontSize: 12, color: COL.faint },
+  summary: { position: 'absolute', left: PAD.left, right: 110, top: 4, fontSize: 12, color: COL.faint },
   loading: { position: 'absolute', right: PAD.right, top: 2, flexDirection: 'row', alignItems: 'center', gap: 6 },
   loadingText: { fontSize: 12, color: COL.faint },
   empty: { margin: 16, fontSize: 14, color: COL.faint },
