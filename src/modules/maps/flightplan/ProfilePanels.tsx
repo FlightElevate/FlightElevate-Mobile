@@ -5,8 +5,9 @@ import { StyleSheet, Text, View } from 'react-native';
 
 import { nmText, timeText } from '../aviation/navMath';
 import type { FlightPlanState, Waypoint } from './flightPlan';
-import { COLORS, Empty, fmtFt, gal, Note, NumInput, Row, SectionTitle, TRow, windColor, windText, zulu } from './PlannerBits';
-import { flyProfile, type AircraftInput, type Perf, type Profile } from './profile';
+import { Button, COLORS, Empty, fmtFt, gal, Note, NumInput, Row, SectionTitle, TRow, windColor, windText, zulu } from './PlannerBits';
+import { flyProfile, type AircraftInput, type CruiseRow, type Perf, type Profile } from './profile';
+import { aircraftClass, typicalJetTable } from './recommend';
 import { ALT_LEVELS, type RouteWinds } from './routeWinds';
 
 export type PanelProps = {
@@ -84,6 +85,60 @@ function SideView({ profile, waypoints }: { profile: Profile; waypoints: Waypoin
   );
 }
 
+/**
+ * Cruise by altitude: TAS and fuel flow at each altitude from the POH / AFM, used by the profile and
+ * the Recommended options (blended between rows). Empty = the cruise figures above at every altitude.
+ */
+function CruiseTable({ ac, perf, cruiseAltFt, onChange }: { ac: AircraftInput; perf: Perf; cruiseAltFt: number | null; onChange: (rows: CruiseRow[] | null) => void }) {
+  const rows = ac.cruiseTable ?? [];
+  const set = (i: number, patch: Partial<CruiseRow>) => onChange(rows.map((r, k) => (k === i ? { ...r, ...patch } : r)));
+  const add = () => {
+    const top = rows.length ? Math.max(...rows.map((r) => r.altFt || 0)) : (cruiseAltFt ?? 4000) - 2000;
+    onChange([...rows, { altFt: top + 2000, tas: perf.tas, gph: perf.cruiseGph }]);
+  };
+  const jet = aircraftClass(perf) === 'jet';
+  const fillJet = () => {
+    const ref = cruiseAltFt && cruiseAltFt >= 20000 ? cruiseAltFt : 35000;
+    onChange(typicalJetTable(perf.tas, perf.cruiseGph, ref).filter((r) => r.altFt % 4000 === 1000 || r.altFt === 10000 || r.altFt === 41000));
+  };
+  const flex = [1.3, 1, 1, 0.6];
+  return (
+    <View>
+      <SectionTitle>Cruise by altitude</SectionTitle>
+      {rows.length ? (
+        <>
+          <TRow header flex={flex} cells={['Altitude ft', 'TAS kt', 'Flow gph', '']} />
+          {rows.map((r, i) => (
+            <TRow
+              key={i}
+              flex={flex}
+              align={['left', 'right', 'right', 'right']}
+              cells={[
+                <NumInput key="a" label={`Row ${i + 1} altitude`} value={r.altFt || null} onChange={(v) => set(i, { altFt: v ?? 0 })} decimals={false} width={76} />,
+                <NumInput key="t" label={`Row ${i + 1} true airspeed`} value={r.tas || null} onChange={(v) => set(i, { tas: v ?? 0 })} width={60} />,
+                <NumInput key="g" label={`Row ${i + 1} fuel flow`} value={r.gph} fallback={perf.cruiseGph} onChange={(v) => set(i, { gph: v })} width={60} />,
+                <Button key="x" label="✕" tone="danger" onPress={() => onChange(rows.length > 1 ? rows.filter((_, k) => k !== i) : null)} />,
+              ]}
+            />
+          ))}
+        </>
+      ) : null}
+      <View style={styles.tableButtons}>
+        <Button label="Add altitude" onPress={add} />
+        {jet ? <Button label="Fill typical jet" onPress={fillJet} /> : null}
+        {rows.length ? <Button label="Clear" tone="danger" onPress={() => onChange(null)} /> : null}
+      </View>
+      <Note>
+        {rows.length
+          ? 'Cruise speed and fuel flow at each altitude (blended between rows); used by the profile and the Recommended options. Leave flow empty to use the cruise flow.'
+          : jet
+            ? 'Add your AFM cruise figures by altitude, or fill typical jet numbers (the same Mach at every level, about 2 % less fuel per 1,000 ft higher) and adjust them. Without a table, the cruise figures above are used at every altitude.'
+            : 'Add your POH cruise figures by altitude so altitudes are compared on their own speed and fuel. Without a table, the cruise figures above are used at every altitude.'}
+      </Note>
+    </View>
+  );
+}
+
 const PHASES = [
   ['climb', 'Climb'],
   ['cruise', 'Cruise'],
@@ -134,6 +189,7 @@ export function ProfileSection({ plan, waypoints, perf, profile, winds, onChange
         ]}
       />
       <Note>Type your aircraft's figures from its performance charts (POH). Climb and descent fuel default to the cruise flow.</Note>
+      <CruiseTable ac={ac} perf={perf} cruiseAltFt={plan.cruiseAltFt} onChange={(rows) => setAc({ cruiseTable: rows })} />
 
       {waypoints.length < 2 ? (
         <Empty>Add a departure and a destination first.</Empty>
@@ -256,6 +312,7 @@ export function AltitudesSection({ plan, waypoints, perf, winds, elev, onChange 
 }
 
 const styles = StyleSheet.create({
+  tableButtons: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 12, paddingTop: 8 },
   sideWrap: { marginHorizontal: 12, marginTop: 12, marginBottom: 6 },
   sideAlt: { fontSize: 11, color: COLORS.muted, marginBottom: 2 },
   side: { height: 110, flexDirection: 'row', alignItems: 'flex-end', backgroundColor: '#eaf3fc', borderRadius: 8, overflow: 'hidden', borderBottomWidth: 1, borderBottomColor: COLORS.rule },

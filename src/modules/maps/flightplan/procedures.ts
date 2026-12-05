@@ -4,7 +4,9 @@
 // Port of the website's procedures.js. US only (the FAA publishes these for US airports).
 // Planning reference only.
 //
-// Leg: [fix, lon, lat, pathTerm, altDesc, alt1, alt2, speedKt, magCourse, dist, turn, desc, centerLon, centerLat]
+// Leg: [fix, lon, lat, pathTerm, altDesc, alt1, alt2, speedKt, magCourse, dist, turn, desc, centerLon, centerLat, speedDesc]
+// speedDesc ("+" at or above, "-" at or below, "@" at) is in files built from now on; older files
+// leave it out, and the speed then shows without saying which way it limits.
 import { Directory, File, Paths } from 'expo-file-system';
 
 import { WEB_URL } from '@/config';
@@ -26,6 +28,7 @@ export type Leg = [
   string | null,
   number | null,
   number | null,
+  (string | null)?,
 ];
 type Transitions = Record<string, Leg[]>;
 export type Procedure = { rnav?: boolean; transitions: Transitions };
@@ -132,36 +135,116 @@ export function runwayFits(transKey: string, runway: string | null | undefined):
 
 const kindOf = (key: string) => (/^RW/.test(key) ? 'runway' : key === '' || key === 'ALL' ? 'common' : 'enroute');
 
-/** Altitude limit as charted: "+3000" at or above, "-5000" at or below, "3000" at, "5000-3000" between. */
-export function constraintText(leg: Leg): string {
-  const [, , , , desc, a1, a2, speed] = leg;
-  const f = (a: number | string | null) => (typeof a === 'number' ? String(a) : (a ?? ''));
-  let alt = '';
-  if (a1 !== null && a1 !== undefined) {
-    if (desc === '+') alt = `+${f(a1)}`;
-    else if (desc === '-') alt = `-${f(a1)}`;
-    else if (desc === 'B' && a2 !== null) alt = `${f(a1)}-${f(a2)}`;
-    else if (desc === 'J' || desc === 'H' || desc === 'G' || desc === 'I') alt = `+${f(a1)}`;
-    else alt = f(a1);
+/** "FL180" -> 18000, 5000 -> 5000. */
+const feet = (a: number | string | null | undefined): number | null => {
+  if (typeof a === 'number') return a;
+  const m = /^FL(\d+)$/.exec(String(a ?? ''));
+  return m ? Number(m[1]) * 100 : null;
+};
+
+/**
+ * A charted limit at a fix, as on the chart: a bar ABOVE the number = at or below (stay under it),
+ * a bar BELOW = at or above (stay over it), both = at. `lo` / `hi` are the floor / ceiling in ft
+ * (or kt); null means no floor / ceiling. Speed with `spdType` null comes from an older procedure
+ * file that does not say which way it limits.
+ */
+export type ProcLimit = {
+  altLo?: number | null;
+  altHi?: number | null;
+  spdLo?: number | null;
+  spdHi?: number | null;
+  /** The charted speed, kt, whatever the type. */
+  spd?: number | null;
+  spdType?: 'at' | 'above' | 'below' | null;
+  /** SID = climbing out, STAR / approach = coming down: how the profile meets the limit. */
+  phase: 'climb' | 'descent';
+};
+
+/** ARINC 424 altitude description -> floor / ceiling. */
+function altRange(desc: string | null, a1: number | null, a2: number | null): { lo: number | null; hi: number | null } | null {
+  if (a1 === null) return null;
+  switch (desc) {
+    case '+':
+    case 'J':
+    case 'H':
+    case 'V':
+      return { lo: a1, hi: null };
+    case '-':
+    case 'Y':
+      return { lo: null, hi: a1 };
+    case 'B':
+      // Between: at or below the first, at or above the second.
+      return a2 === null ? { lo: null, hi: a1 } : { lo: Math.min(a1, a2), hi: Math.max(a1, a2) };
+    case 'C':
+      return a2 === null ? null : { lo: a2, hi: null };
+    default:
+      // "@", blank, G / I (glide slope intercept): at.
+      return { lo: a1, hi: a1 };
   }
-  const spd = speed ? `${speed} kt` : '';
+}
+
+/** Structured limit of a leg, or null when it has none. */
+export function legLimit(leg: Leg, phase: 'climb' | 'descent'): ProcLimit | null {
+  const [, , , , desc, a1, a2, speed, , , , , , , sdesc] = leg;
+  const alt = altRange(desc, feet(a1), feet(a2));
+  const spd = typeof speed === 'number' && speed > 0 ? speed : null;
+  if (!alt && !spd) return null;
+  // Files built before the speed type was kept have 14 fields: type not known. In newer files a
+  // blank (null) or "@" is "at", as in ARINC 424.
+  const known = leg.length > 14;
+  const spdType = !spd || !known ? null : sdesc === '+' ? 'above' : sdesc === '-' ? 'below' : 'at';
+  return {
+    altLo: alt?.lo ?? null,
+    altHi: alt?.hi ?? null,
+    spd,
+    spdType,
+    spdLo: spdType === 'above' || spdType === 'at' ? spd : null,
+    spdHi: spdType === 'below' || spdType === 'at' ? spd : null,
+    phase,
+  };
+}
+
+const ftText = (ft: number) => (ft >= 18000 ? `FL${Math.round(ft / 100)}` : String(ft));
+
+/** Charted speed: "MAX 250K" at or below, "MIN 210K" at or above, "250K" at (or type not known). */
+export function speedText(l: ProcLimit | null | undefined): string {
+  if (!l?.spd) return '';
+  return `${l.spdType === 'below' ? 'MAX ' : l.spdType === 'above' ? 'MIN ' : ''}${l.spd}K`;
+}
+
+/** Plain-text limit, for map labels and the text nav log: "+3000", "-5000", "3000", "5000-3000", "MAX 250K". */
+export function limitText(l: ProcLimit | null | undefined): string {
+  if (!l) return '';
+  let alt = '';
+  const { altLo: lo, altHi: hi } = l;
+  if (lo != null && hi != null) alt = lo === hi ? ftText(lo) : `${ftText(hi)}-${ftText(lo)}`;
+  else if (lo != null) alt = `+${ftText(lo)}`;
+  else if (hi != null) alt = `-${ftText(hi)}`;
+  // Speeds as most charts print them: MAX 250K (at or below), MIN 210K (at or above), 250K (at).
+  const spd = l.spd ? speedText(l) : '';
   return [alt, spd].filter(Boolean).join(' ');
 }
 
+/** Altitude limit as charted: "+3000" at or above, "-5000" at or below, "3000" at, "5000-3000" between. */
+export function constraintText(leg: Leg): string {
+  return limitText(legLimit(leg, 'climb'));
+}
+
 /** A procedure point: a fix with its altitude / speed limit, and the arc for RF legs. */
-export type ProcPoint = Waypoint & { limit?: string; arc?: { center: [number, number]; turn: 'L' | 'R' } | null };
+export type ProcPoint = Waypoint & { limit?: string; lim?: ProcLimit | null; arc?: { center: [number, number]; turn: 'L' | 'R' } | null };
 
 /** Legs -> points: only legs that end at a known position, no repeats. */
-export function legsToPoints(legs: readonly Leg[] | undefined, source: string): ProcPoint[] {
+export function legsToPoints(legs: readonly Leg[] | undefined, source: string, phase: 'climb' | 'descent' = 'climb'): ProcPoint[] {
   const out: ProcPoint[] = [];
   for (const leg of legs || []) {
     const [fix, lon, lat, pt, , , , , , , turn, , cLon, cLat] = leg;
     if (!fix || lon === null || lat === null) continue;
     // Runway fixes carry the threshold elevation, not a limit to fly.
-    const limit = /^RW\d/.test(fix) ? '' : constraintText(leg);
+    const lim = /^RW\d/.test(fix) ? null : legLimit(leg, phase);
+    const limit = limitText(lim);
     const prev = out[out.length - 1];
     if (prev && prev.ident === fix) {
-      if (limit && !prev.limit) prev.limit = limit;
+      if (lim && !prev.lim) (prev.lim = lim), (prev.limit = limit);
       continue;
     }
     out.push({
@@ -171,6 +254,7 @@ export function legsToPoints(legs: readonly Leg[] | undefined, source: string): 
       lon,
       lat,
       limit,
+      lim,
       arc: pt === 'RF' && cLon !== null && cLat !== null ? { center: [cLon, cLat], turn: turn === 'L' ? 'L' : 'R' } : null,
     });
   }
@@ -182,7 +266,7 @@ const join = (...lists: ProcPoint[][]): ProcPoint[] => {
   for (const p of lists.flat()) {
     const prev = out[out.length - 1];
     if (prev && prev.ident === p.ident) {
-      if (p.limit && !prev.limit) prev.limit = p.limit;
+      if (p.lim && !prev.lim) (prev.lim = p.lim), (prev.limit = p.limit);
       if (p.arc) prev.arc = p.arc;
       continue;
     }
@@ -231,8 +315,8 @@ export function sidPoints(apt: AirportProcedures | null, id: string, runway: str
   const note = [rw.mismatch, transition && !t[transition] ? `${id} has no ${transition} transition` : null].filter(Boolean).join('; ');
   // Start at the runway threshold so the line leaves from the runway (SIDs begin with heading legs).
   const rwyPos = runway ? apt?.runways?.[runway] : null;
-  const start: ProcPoint[] = rwyPos ? [{ type: 'fix', ident: `RW${runway}`, name: id, lon: rwyPos[0], lat: rwyPos[1] }] : [];
-  return { points: join(start, legsToPoints(rw.key ? t[rw.key] : [], id), legsToPoints(common, id), legsToPoints(enroute, id)), note };
+  const start: ProcPoint[] = rwyPos ? [{ type: 'fix', ident: `RW${runway}`, name: id, lon: rwyPos[0], lat: rwyPos[1], lim: null }] : [];
+  return { points: join(start, legsToPoints(rw.key ? t[rw.key] : [], id, 'climb'), legsToPoints(common, id, 'climb'), legsToPoints(enroute, id, 'climb')), note };
 }
 
 /** STAR: enroute transition -> common route -> runway transition. */
@@ -244,7 +328,7 @@ export function starPoints(apt: AirportProcedures | null, id: string, runway: st
   const common = t[''] || t.ALL || [];
   const enroute = transition && t[transition] ? t[transition] : [];
   const note = [rw.mismatch, transition && !t[transition] ? `${id} has no ${transition} transition` : null].filter(Boolean).join('; ');
-  return { points: join(legsToPoints(enroute, id), legsToPoints(common, id), legsToPoints(rw.key ? t[rw.key] : [], id)), note };
+  return { points: join(legsToPoints(enroute, id, 'descent'), legsToPoints(common, id, 'descent'), legsToPoints(rw.key ? t[rw.key] : [], id, 'descent')), note };
 }
 
 export type ApproachOption = { id: string; name: string; type: string; runway: string | null; transitions: string[] };
@@ -276,8 +360,8 @@ export function approachPoints(apt: AirportProcedures | null, id: string, transi
   return {
     name: a.name,
     runway: a.runway,
-    points: join(legsToPoints(trans, id), legsToPoints(fin.slice(0, cut), id)),
-    missed: legsToPoints(fin.slice(Math.max(0, cut - 1)), id),
+    points: join(legsToPoints(trans, id, 'descent'), legsToPoints(fin.slice(0, cut), id, 'descent')),
+    missed: legsToPoints(fin.slice(Math.max(0, cut - 1)), id, 'climb'),
   };
 }
 

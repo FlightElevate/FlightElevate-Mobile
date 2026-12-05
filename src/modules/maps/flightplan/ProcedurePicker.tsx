@@ -3,7 +3,7 @@
 // (RW05R.MAREO1.KLYNE after the departure, HAGAL.GIIBS4.RW23R before the destination); the
 // approach is kept with the plan and ends the route at the runway, missed approach dashed.
 import { memo, useMemo, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { loadAirportIndex } from '../aviation/airportSearch';
 import { withApproachPoints, withParsedRoute, type FlightPlanState, type PlanApproach } from './flightPlan';
@@ -34,30 +34,56 @@ function current(route: string, kind: Kind, procs: AirportProcedures | null | un
   return { id, transition: parts.find((p) => p !== id && !/^RW\d/.test(p)) || null };
 }
 
-function Chips<T extends string>({ items, value, onPick, label, dim }: { items: { key: T; text: string; sub?: string }[]; value: T | null; onPick: (v: T | null) => void; label: string; dim?: (k: T) => boolean }) {
+type Item<T> = { key: T; text: string; sub?: string };
+
+/** A dropdown: the field shows the choice; tapping opens the list (with "None" to clear). */
+function Select<T extends string>({ items, value, onPick, label, dim, placeholder = 'None' }: { items: Item<T>[]; value: T | null; onPick: (v: T | null) => void; label: string; dim?: (k: T) => boolean; placeholder?: string }) {
+  const [open, setOpen] = useState(false);
   if (!items.length) return null;
+  const cur = items.find((it) => it.key === value) ?? null;
+  const pick = (v: T | null) => {
+    setOpen(false);
+    if (v !== value) onPick(v);
+  };
   return (
     <View style={s.row}>
       <Text style={s.rowLabel}>{label}</Text>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.chips} keyboardShouldPersistTaps="handled">
-        {items.map((it) => {
-          const on = it.key === value;
-          return (
-            <Pressable
-              key={it.key}
-              onPress={() => onPick(on ? null : it.key)}
-              style={[s.chip, on && s.chipOn, !on && dim?.(it.key) && s.chipDim]}
-              accessibilityRole="button"
-              accessibilityState={{ selected: on }}
-              accessibilityLabel={`${label} ${it.text}${on ? ', selected. Tap to clear' : ''}`}
-            >
-              <Text style={[s.chipText, on && s.chipTextOn]}>{it.text}</Text>
-              {it.sub ? <Text style={[s.chipSub, on && s.chipTextOn]}>{it.sub}</Text> : null}
-            </Pressable>
-          );
-        })}
-      </ScrollView>
+      <Pressable
+        onPress={() => setOpen(true)}
+        style={({ pressed }) => [s.field, pressed && s.fieldPressed]}
+        accessibilityRole="button"
+        accessibilityLabel={`${label}: ${cur ? cur.text : placeholder}. Tap to choose`}
+      >
+        <Text style={[s.fieldText, !cur && s.fieldEmpty]} numberOfLines={1}>
+          {cur ? cur.text : placeholder}
+          {cur?.sub ? <Text style={s.fieldSub}>{`  ${cur.sub}`}</Text> : null}
+        </Text>
+        <Text style={s.caret}>▾</Text>
+      </Pressable>
+      <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)} supportedOrientations={['portrait', 'landscape']}>
+        <Pressable style={s.backdrop} onPress={() => setOpen(false)} accessibilityLabel="Close list">
+          <Pressable style={s.sheet} onPress={() => {}}>
+            <Text style={s.sheetTitle}>{label}</Text>
+            <ScrollView keyboardShouldPersistTaps="handled">
+              <Option text={placeholder} on={value === null} onPress={() => pick(null)} muted />
+              {items.map((it) => (
+                <Option key={it.key} text={it.text} sub={it.sub} on={it.key === value} dim={dim?.(it.key)} onPress={() => pick(it.key)} />
+              ))}
+            </ScrollView>
+          </Pressable>
+        </Pressable>
+      </Modal>
     </View>
+  );
+}
+
+function Option({ text, sub, on, dim, muted, onPress }: { text: string; sub?: string; on: boolean; dim?: boolean; muted?: boolean; onPress: () => void }) {
+  return (
+    <Pressable onPress={onPress} style={({ pressed }) => [s.opt, on && s.optOn, pressed && s.fieldPressed]} accessibilityRole="button" accessibilityState={{ selected: on }}>
+      <Text style={[s.optText, muted && s.fieldEmpty, dim && s.optDim, on && s.optTextOn]}>{text}</Text>
+      {sub ? <Text style={[s.optSub, dim && s.optDim]}>{sub}</Text> : null}
+      {on ? <Text style={s.check}>✓</Text> : null}
+    </Pressable>
   );
 }
 
@@ -163,11 +189,11 @@ export default memo(function ProcedurePicker({ plan, onChange }: Props) {
               Departure {dep.ident}
               {busy ? '  …' : ''}
             </Text>
-            <Chips label="Runway" items={depRunways.map((r) => ({ key: r, text: r }))} value={depRwy} onPick={(r) => setRunway('sid', r)} />
+            <Select label="Runway" items={depRunways.map((r) => ({ key: r, text: r }))} value={depRwy} onPick={(r) => setRunway('sid', r)} />
             {sids.length ? (
-              <Chips
+              <Select
                 label="SID"
-                items={sids.map((o) => ({ key: o.id, text: o.id, sub: o.rnav ? 'RNAV' : undefined }))}
+                items={sids.map((o) => ({ key: o.id, text: o.id, sub: [o.rnav ? 'RNAV' : null, depRwy && !o.fitsRunway ? 'other runways' : null].filter(Boolean).join(' · ') || undefined }))}
                 value={sid?.id ?? null}
                 dim={(k) => !sids.find((o) => o.id === k)?.fitsRunway}
                 onPick={(id) => setProc('sid', id, null)}
@@ -176,7 +202,7 @@ export default memo(function ProcedurePicker({ plan, onChange }: Props) {
               <Text style={s.note}>No SIDs published for {dep.ident}.</Text>
             )}
             {sidOpt?.transitions.length ? (
-              <Chips label="Transition" items={sidOpt.transitions.map((t) => ({ key: t, text: t }))} value={sid?.transition ?? null} onPick={(t) => setProc('sid', sidOpt.id, t)} />
+              <Select label="Transition" items={sidOpt.transitions.map((t) => ({ key: t, text: t }))} value={sid?.transition ?? null} onPick={(t) => setProc('sid', sidOpt.id, t)} />
             ) : null}
             {sidOpt && !depRwy && sidOpt.runways.length ? <Text style={s.warn}>Pick a runway to join {sidOpt.id} to the runway.</Text> : null}
             {tok ? <Text style={s.token}>{tok}</Text> : null}
@@ -186,11 +212,11 @@ export default memo(function ProcedurePicker({ plan, onChange }: Props) {
         {arr ? (
           <View style={[s.block, dep ? s.blockRule : null]}>
             <Text style={s.head}>Arrival {arr.ident}</Text>
-            <Chips label="Runway" items={arrRunways.map((r) => ({ key: r, text: r }))} value={arrRwy} onPick={(r) => setRunway('star', r)} />
+            <Select label="Runway" items={arrRunways.map((r) => ({ key: r, text: r }))} value={arrRwy} onPick={(r) => setRunway('star', r)} />
             {stars.length ? (
-              <Chips
+              <Select
                 label="STAR"
-                items={stars.map((o) => ({ key: o.id, text: o.id, sub: o.rnav ? 'RNAV' : undefined }))}
+                items={stars.map((o) => ({ key: o.id, text: o.id, sub: [o.rnav ? 'RNAV' : null, arrRwy && !o.fitsRunway ? 'other runways' : null].filter(Boolean).join(' · ') || undefined }))}
                 value={star?.id ?? null}
                 dim={(k) => !stars.find((o) => o.id === k)?.fitsRunway}
                 onPick={(id) => setProc('star', id, null)}
@@ -199,14 +225,14 @@ export default memo(function ProcedurePicker({ plan, onChange }: Props) {
               <Text style={s.note}>No STARs published for {arr.ident}.</Text>
             )}
             {starOpt?.transitions.length ? (
-              <Chips label="Transition" items={starOpt.transitions.map((t) => ({ key: t, text: t }))} value={star?.transition ?? null} onPick={(t) => setProc('star', starOpt.id, t)} />
+              <Select label="Transition" items={starOpt.transitions.map((t) => ({ key: t, text: t }))} value={star?.transition ?? null} onPick={(t) => setProc('star', starOpt.id, t)} />
             ) : null}
             {starOpt && !arrRwy && starOpt.runways.length ? <Text style={s.warn}>Pick a runway to join {starOpt.id} to the runway.</Text> : null}
             {apps.length ? (
-              <Chips label="Approach" items={apps.map((o) => ({ key: o.id, text: o.name.replace(/^(RNAV \(GPS\)|RNAV \(RNP\))/, 'RNAV') }))} value={app?.id ?? null} onPick={(id) => setApproach(id)} />
+              <Select label="Approach" items={apps.map((o) => ({ key: o.id, text: o.name.replace(/^(RNAV \(GPS\)|RNAV \(RNP\))/, 'RNAV') }))} value={app?.id ?? null} onPick={(id) => setApproach(id)} />
             ) : null}
             {appOpt?.transitions.length ? (
-              <Chips label="Via" items={[{ key: '', text: 'Vectors' }, ...appOpt.transitions.map((t) => ({ key: t, text: t }))]} value={app?.transition ?? ''} onPick={(t) => setApproach(appOpt.id, t || null)} />
+              <Select label="Via" placeholder="Vectors" items={appOpt.transitions.map((t) => ({ key: t, text: t }))} value={app?.transition ?? null} onPick={(t) => setApproach(appOpt.id, t || null)} />
             ) : null}
             {app ? <Text style={s.note}>{app.name}: the route ends at the runway. Missed approach drawn dashed. Arcs are drawn approximately.</Text> : null}
           </View>
@@ -223,13 +249,33 @@ const s = StyleSheet.create({
   head: { fontSize: 13, fontWeight: '700', color: COLORS.ink, paddingHorizontal: 12, paddingTop: 4, paddingBottom: 2 },
   row: { flexDirection: 'row', alignItems: 'center', paddingLeft: 12, paddingVertical: 4 },
   rowLabel: { width: 74, fontSize: 11, fontWeight: '700', color: COLORS.muted, textTransform: 'uppercase' },
-  chips: { gap: 6, paddingRight: 12 },
-  chip: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, backgroundColor: COLORS.box, alignItems: 'center' },
-  chipOn: { backgroundColor: COLORS.route },
-  chipDim: { opacity: 0.45 },
-  chipText: { fontSize: 13, fontWeight: '600', color: COLORS.ink },
-  chipSub: { fontSize: 9, fontWeight: '700', color: COLORS.muted },
-  chipTextOn: { color: '#fff' },
+  field: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginRight: 12,
+    paddingHorizontal: 12,
+    minHeight: 40,
+    borderRadius: 8,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: COLORS.line,
+    backgroundColor: COLORS.box,
+  },
+  fieldPressed: { opacity: 0.6 },
+  fieldText: { flex: 1, fontSize: 15, fontWeight: '600', color: COLORS.ink },
+  fieldEmpty: { color: COLORS.muted, fontWeight: '400' },
+  fieldSub: { fontSize: 11, fontWeight: '700', color: COLORS.muted },
+  caret: { fontSize: 14, color: COLORS.muted, marginLeft: 6 },
+  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.35)', alignItems: 'center', justifyContent: 'center', padding: 20 },
+  sheet: { width: '100%', maxWidth: 380, maxHeight: '80%', backgroundColor: '#fff', borderRadius: 14, paddingVertical: 8, overflow: 'hidden' },
+  sheetTitle: { fontSize: 13, fontWeight: '700', color: COLORS.muted, textTransform: 'uppercase', paddingHorizontal: 16, paddingVertical: 8 },
+  opt: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, minHeight: 46, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: COLORS.line, gap: 8 },
+  optOn: { backgroundColor: '#fbf0fb' },
+  optText: { fontSize: 16, fontWeight: '600', color: COLORS.ink },
+  optTextOn: { color: COLORS.route },
+  optSub: { flex: 1, fontSize: 12, color: COLORS.muted },
+  optDim: { opacity: 0.5 },
+  check: { marginLeft: 'auto', fontSize: 16, fontWeight: '700', color: COLORS.route },
   note: { fontSize: 12, color: COLORS.muted, paddingHorizontal: 12, paddingVertical: 4, lineHeight: 17 },
   warn: { fontSize: 12, color: COLORS.amber, paddingHorizontal: 12, paddingVertical: 2 },
   token: { fontSize: 12, fontWeight: '700', color: COLORS.route, paddingHorizontal: 12, paddingTop: 2 },

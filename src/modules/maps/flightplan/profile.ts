@@ -10,6 +10,7 @@
 // Constant climb / descent rates, no taxi, run-up or pattern. Very approximate.
 // For planning reference only. Not for navigation.
 import { distanceNm, trueCourse } from '../aviation/navMath';
+import type { ProcLimit } from './procedures';
 
 const RAD = Math.PI / 180;
 
@@ -28,7 +29,12 @@ export type AircraftInput = {
   descentTas?: number | null;
   descentFpm?: number | null;
   descentGph?: number | null;
+  /** Cruise by altitude from the POH / AFM: TAS and fuel flow at each altitude (blended between rows). */
+  cruiseTable?: CruiseRow[] | null;
 };
+
+/** One row of a cruise-by-altitude table. */
+export type CruiseRow = { altFt: number; tas: number; gph: number | null };
 
 export type Perf = {
   tas: number;
@@ -39,6 +45,8 @@ export type Perf = {
   descentFpm: number;
   descentGph: number | null;
   cruiseGph: number | null;
+  /** Cruise by altitude, lowest first; null = the same TAS and fuel flow at every altitude. */
+  table: CruiseRow[] | null;
 };
 
 const pos = (v: unknown): number | null => (Number(v) > 0 ? Number(v) : null);
@@ -74,10 +82,57 @@ export function performanceOf(ac: Partial<AircraftInput> | null | undefined): Pe
     descentFpm: pos(ac?.descentFpm) ?? 500,
     descentGph: pos(ac?.descentGph) ?? cruiseGph,
     cruiseGph,
+    table: tableOf(ac?.cruiseTable),
   };
 }
 
-export type ProfilePoint = { lon: number; lat: number };
+/** Valid rows (altitude and TAS set), lowest first, one per altitude; null when fewer than one. */
+export function tableOf(rows: readonly Partial<CruiseRow>[] | null | undefined): CruiseRow[] | null {
+  const ok = (rows || [])
+    .map((r) => ({ altFt: Number(r?.altFt), tas: Number(r?.tas), gph: pos(r?.gph) }))
+    .filter((r) => r.altFt > 0 && r.tas > 0)
+    .sort((a, b) => a.altFt - b.altFt)
+    .filter((r, i, a) => i === 0 || r.altFt !== a[i - 1].altFt);
+  return ok.length ? ok : null;
+}
+
+/**
+ * Cruise TAS and fuel flow at an altitude: from the table (straight-line between rows, the end
+ * rows beyond them), else the single cruise figures. A row without fuel flow uses the cruise flow.
+ */
+export function cruiseAt(perf: Perf, altFt: number): { tas: number; gph: number | null } {
+  const t = perf.table;
+  if (!t?.length) return { tas: perf.tas, gph: perf.cruiseGph };
+  const gphOf = (r: CruiseRow) => r.gph ?? perf.cruiseGph;
+  if (altFt <= t[0].altFt) return { tas: t[0].tas, gph: gphOf(t[0]) };
+  const last = t[t.length - 1];
+  if (altFt >= last.altFt) return { tas: last.tas, gph: gphOf(last) };
+  let i = 1;
+  while (t[i].altFt < altFt) i++;
+  const a = t[i - 1];
+  const b = t[i];
+  const f = (altFt - a.altFt) / (b.altFt - a.altFt);
+  const ga = gphOf(a);
+  const gb = gphOf(b);
+  return { tas: a.tas + (b.tas - a.tas) * f, gph: ga == null || gb == null ? null : ga + (gb - ga) * f };
+}
+
+export type ProfilePoint = { lon: number; lat: number; ident?: string; lim?: ProcLimit | null };
+
+/** How the planned profile meets one charted SID / STAR / approach limit. */
+export type LimitCheck = {
+  /** Index of the point in the route. */
+  index: number;
+  ident: string;
+  lim: ProcLimit;
+  /** Planned altitude at the fix, ft. */
+  altFt: number;
+  /** Speed flown there (TAS of the phase), kt. */
+  speedKt: number;
+  ok: boolean;
+  /** Why not, in plain words. */
+  note: string | null;
+};
 
 export type PhaseStats = {
   dist: number;
@@ -106,6 +161,10 @@ export type Profile = {
   /** Distance along the route of each point, minutes elapsed at each point. */
   pointDist: number[];
   pointMinutes: number[];
+  /** Planned altitude at each point, ft. */
+  pointAlt: number[];
+  /** Each charted procedure limit along the route and whether the plan meets it. */
+  limits: LimitCheck[];
   /** Set by the caller: were forecast winds used. */
   withWind?: boolean;
 };
@@ -228,6 +287,8 @@ export function flyProfile({ points, cruiseAltFt, depElevFt, arrElevFt, perf, wi
       }
     }
 
+    // Cruise speed and fuel flow at the level actually flown (the cruise table, when there is one).
+    const cruise = cruiseAt(perf, top);
     // Cruise between the top of climb and the top of descent, in chunks so the wind can change along the way.
     const cruiseDist = Math.max(0, D - c.dist - d.dist);
     const chunks: Step[] = [];
@@ -236,7 +297,7 @@ export function flyProfile({ points, cruiseAltFt, depElevFt, arrElevFt, perf, wi
       const n = Math.max(1, Math.ceil(cruiseDist / CRUISE_CHUNK_NM));
       const len = cruiseDist / n;
       for (let k = 0; k < n; k++) {
-        const gs = gsAt(c.dist + (k + 0.5) * len, top, perf.tas);
+        const gs = gsAt(c.dist + (k + 0.5) * len, top, cruise.tas);
         cruiseMinutes += (len / gs) * 60;
         chunks.push({ dist: c.dist + (k + 1) * len, alt: top, minutes: cruiseMinutes });
       }
@@ -249,7 +310,7 @@ export function flyProfile({ points, cruiseAltFt, depElevFt, arrElevFt, perf, wi
     };
     const phases = {
       climb: stats(c.dist, c.minutes, perf.climbGph, perf.climbTas),
-      cruise: stats(cruiseDist, cruiseMinutes, perf.cruiseGph, perf.tas),
+      cruise: stats(cruiseDist, cruiseMinutes, cruise.gph, cruise.tas),
       descent: stats(d.dist, d.minutes, perf.descentGph, perf.descentTas),
     };
     const fuels = [phases.climb.fuel, phases.cruise.fuel, phases.descent.fuel];
@@ -262,7 +323,7 @@ export function flyProfile({ points, cruiseAltFt, depElevFt, arrElevFt, perf, wi
       raw.push({ dist, alt, minutes, gph });
     };
     c.steps.forEach((s) => push(s.dist, s.alt, s.minutes, perf.climbGph));
-    chunks.forEach((s) => push(s.dist, s.alt, c.minutes + s.minutes, perf.cruiseGph));
+    chunks.forEach((s) => push(s.dist, s.alt, c.minutes + s.minutes, cruise.gph));
     // Descent: stored from the end, so walk it back to front.
     const baseMin = c.minutes + cruiseMinutes;
     const dSteps = d.steps;
@@ -301,20 +362,153 @@ export function flyProfile({ points, cruiseAltFt, depElevFt, arrElevFt, perf, wi
     const pointMinutes = pointDist.map((x) => minutesAt(x));
     pointMinutes[pointMinutes.length - 1] = totalMinutes;
 
+    const shaped = followLimits({ track, pts, pointDist, top, perf, D, climbEnd: c.dist });
+
     return {
       cruiseAltFt,
       topAltFt: Math.round(top / 10) * 10,
       reachedCruise: reached,
-      tocDist: c.dist,
-      todDist: d.dist > 0 ? D - d.dist : null,
+      tocDist: shaped.tocDist ?? c.dist,
+      todDist: shaped.changed ? shaped.todDist : d.dist > 0 ? D - d.dist : null,
       phases,
       totals,
-      track,
+      track: shaped.track,
       pointDist,
       pointMinutes,
+      pointAlt: shaped.pointAlt,
+      limits: shaped.checks,
     };
   } catch (e) {
     if (e instanceof TooWindy) return null;
     throw e;
   }
+}
+
+const fmtFt = (ft: number) => Math.round(ft).toLocaleString('en-US');
+
+/**
+ * Bends the planned altitude to the charted limits of SIDs, STARs and approaches:
+ *  - climbing (SID): level off under an "at or below" until past the fix, then climb on;
+ *    an "at or above" the climb rate cannot make is flagged, not faked;
+ *  - descending (STAR / approach): start down early enough to be under an "at or below" at the
+ *    fix, and stay up to an "at or above" until the fix;
+ *  - speed: flagged when the phase's TAS is outside the limit.
+ * Time and fuel stay those of the plain climb / cruise / descent (close enough for planning).
+ */
+function followLimits({
+  track,
+  pts,
+  pointDist,
+  top,
+  perf,
+  D,
+  climbEnd,
+}: {
+  /** Where the plain climb ends: arrival floors don't hold the climb out of the departure up. */
+  climbEnd: number;
+  track: TrackPoint[];
+  pts: readonly ProfilePoint[];
+  pointDist: number[];
+  top: number;
+  perf: Perf;
+  D: number;
+}): { track: TrackPoint[]; pointAlt: number[]; checks: LimitCheck[]; changed: boolean; tocDist: number | null; todDist: number | null } {
+  const baseAt = (d: number): TrackPoint => {
+    if (d <= track[0].dist) return track[0];
+    for (let i = 1; i < track.length; i++) {
+      if (d <= track[i].dist) {
+        const a = track[i - 1];
+        const b = track[i];
+        const f = b.dist > a.dist ? (d - a.dist) / (b.dist - a.dist) : 0;
+        const mix = (x: number | null, y: number | null) => (x === null || y === null ? null : x + (y - x) * f);
+        return { dist: d, alt: a.alt + (b.alt - a.alt) * f, minutes: a.minutes + (b.minutes - a.minutes) * f, fuel: mix(a.fuel, b.fuel) };
+      }
+    }
+    return track[track.length - 1];
+  };
+  // Feet per nm in still air.
+  const climbGrad = (perf.climbFpm * 60) / Math.max(1, perf.climbTas);
+  const descGrad = (perf.descentFpm * 60) / Math.max(1, perf.descentTas);
+
+  const limited = pts.map((p, i) => ({ p, i, d: pointDist[i] })).filter((x) => x.p.lim && (x.p.lim.altLo != null || x.p.lim.altHi != null || x.p.lim.spd));
+  const ceil = (x: number): number => {
+    let c = Infinity;
+    for (const { p, d } of limited) {
+      const hi = p.lim!.altHi;
+      if (hi == null) continue;
+      if (p.lim!.phase === 'climb') c = Math.min(c, x <= d ? hi : hi + climbGrad * (x - d));
+      else c = Math.min(c, x <= d ? hi + descGrad * (d - x) : hi);
+    }
+    return c;
+  };
+  const floor = (x: number): number => {
+    if (x < climbEnd) return -Infinity;
+    let f = -Infinity;
+    for (const { p, d } of limited) {
+      const lo = p.lim!.altLo;
+      if (lo == null || p.lim!.phase === 'climb') continue; // climbing: can't climb faster than the aircraft does
+      f = Math.max(f, x <= d ? lo : lo - descGrad * (x - d));
+    }
+    return Math.min(f, top);
+  };
+  const shape = (x: number, base: number) => (x <= 0 || x >= D ? base : Math.min(Math.max(base, floor(x)), ceil(x)));
+
+  let changed = false;
+  let out: TrackPoint[] = track;
+  if (limited.some(({ p }) => p.lim!.altLo != null || p.lim!.altHi != null)) {
+    // Sample every nm plus the fixes and the original corners, so level-offs show sharply.
+    const ds = new Set<number>(track.map((t) => t.dist));
+    for (let x = 0; x < D; x += 1) ds.add(x);
+    for (const { d } of limited) {
+      ds.add(d);
+      ds.add(Math.max(0, d - 0.01));
+      ds.add(Math.min(D, d + 0.01));
+    }
+    out = [...ds]
+      .filter((x) => x >= 0 && x <= D)
+      .sort((a, b) => a - b)
+      .map((x) => {
+        const b = baseAt(x);
+        const alt = shape(x, b.alt);
+        if (Math.abs(alt - b.alt) > 1) changed = true;
+        return { ...b, dist: x, alt };
+      });
+  }
+  const altAt = (x: number) => {
+    if (out === track) return baseAt(x).alt;
+    let i = 1;
+    while (i < out.length - 1 && out[i].dist < x) i++;
+    const a = out[i - 1];
+    const b = out[i];
+    const f = b.dist > a.dist ? Math.min(1, Math.max(0, (x - a.dist) / (b.dist - a.dist))) : 1;
+    return a.alt + (b.alt - a.alt) * f;
+  };
+  const pointAlt = pointDist.map((x) => altAt(x));
+
+  const checks: LimitCheck[] = limited.map(({ p, i }) => {
+    const lim = p.lim!;
+    const alt = pointAlt[i];
+    const speedKt = lim.phase === 'climb' ? perf.climbTas : perf.descentTas;
+    const notes: string[] = [];
+    if (lim.altLo != null && alt < lim.altLo - 50) {
+      notes.push(
+        lim.phase === 'climb'
+          ? `climb reaches about ${fmtFt(alt)} ft, needs ${fmtFt(lim.altLo)} ft or higher`
+          : `cruise ${fmtFt(top)} ft is below the ${fmtFt(lim.altLo)} ft floor`,
+      );
+    }
+    if (lim.altHi != null && alt > lim.altHi + 50) notes.push(`planned ${fmtFt(alt)} ft, must be at or below ${fmtFt(lim.altHi)} ft`);
+    if (lim.spdHi != null && speedKt > lim.spdHi) notes.push(`slow to ${lim.spdHi} kt (planned ${Math.round(speedKt)} kt)`);
+    if (lim.spdLo != null && speedKt < lim.spdLo) notes.push(`needs ${lim.spdLo} kt or faster (planned ${Math.round(speedKt)} kt)`);
+    return { index: i, ident: p.ident ?? '', lim, altFt: alt, speedKt, ok: notes.length === 0, note: notes.length ? notes.join('; ') : null };
+  });
+
+  let tocDist: number | null = null;
+  let todDist: number | null = null;
+  if (changed) {
+    const atTop = out.filter((t) => t.alt >= top - 1);
+    tocDist = atTop.length ? atTop[0].dist : null;
+    todDist = atTop.length && atTop[atTop.length - 1].dist < D ? atTop[atTop.length - 1].dist : null;
+  }
+  return { track: out, pointAlt, checks, changed, tocDist, todDist };
 }

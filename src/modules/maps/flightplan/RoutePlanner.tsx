@@ -22,9 +22,13 @@ import {
 } from './flightPlan';
 import FuelPanel from './FuelPanel';
 import ProcedurePicker from './ProcedurePicker';
+import RecommendedCard from './RecommendedCard';
 import { badLegsFrom, setBadLegs } from './hints';
 import { loadNavData, preloadNavData } from './navData';
 import { Button, cardStyle, COLORS, Empty, NumInput, Note, Row, SectionTitle, Segmented, TRow, zulu } from './PlannerBits';
+import LimitMark from './LimitMark';
+import ProcedureBriefing from './ProcedureBriefing';
+import SpeedBriefing from './SpeedBriefing';
 import { AltitudesSection, ProfileSection } from './ProfilePanels';
 import { flyProfile, performanceOf } from './profile';
 import { parseRouteSafe, type NavData, type RouteToken } from './routeParser';
@@ -259,6 +263,7 @@ function PlanTab({
           ))}
       </View>
 
+      <RecommendedCard plan={plan} onChange={onChange} />
       <ProcedurePicker plan={plan} onChange={onChange} />
 
       <SectionTitle>Waypoints ({wps.length})</SectionTitle>
@@ -439,7 +444,9 @@ function NavLogTab({
   if (result.legs.length === 0) return <Empty>Add a departure and a destination to see the nav log.</Empty>;
   const hasFuel = (plan.aircraft.fuelBurnGph ?? 0) > 0;
   const usingWind = navWinds && plan.cruiseAltFt != null && winds.windAt != null;
-  const flex = [2.3, 0.9, 1, 0.9, 1.2, 0.9];
+  const hasLimits = plan.waypoints.some((w) => w.lim);
+  const perfOf = useMemo(() => performanceOf(plan.aircraft), [plan.aircraft]);
+  const flex = hasLimits ? [2.3, 0.85, 0.9, 0.8, 1.1, 0.85, 1.1] : [2.3, 0.9, 1, 0.9, 1.2, 0.9];
   const stat = (label: string, value: string) => (
     <View style={styles.stat} key={label}>
       <Text style={styles.statLabel}>{label}</Text>
@@ -475,7 +482,7 @@ function NavLogTab({
         </Text>
         {winds.error ? <Button label="Retry" onPress={winds.retry} /> : null}
       </Row>
-      <TRow header flex={flex} cells={['Leg', 'TC', 'NM', 'GS', 'ETE', 'Fuel']} />
+      <TRow header flex={flex} cells={['Leg', 'TC', 'NM', 'GS', 'ETE', 'Fuel', ...(hasLimits ? ['Limit'] : [])]} />
       {result.legs.map((l, i) => (
         <TRow
           key={i}
@@ -494,16 +501,28 @@ function NavLogTab({
                   {l.th != null ? ` · TH ${String(Math.round(l.th) % 360).padStart(3, '0')}°` : ''}
                 </Text>
               ) : null}
+              {profile?.pointAlt[i + 1] != null && i + 1 < result.legs.length ? (
+                <Text style={styles.legWind}>Plan {Math.round(profile.pointAlt[i + 1]).toLocaleString('en-US')} ft at {l.to}</Text>
+              ) : null}
             </View>,
             courseText(l.tc),
             l.dist.toFixed(1),
             l.gs != null ? String(Math.round(l.gs)) : '–',
             l.minutes != null ? timeText(l.minutes) : '–',
             hasFuel && l.fuel != null ? l.fuel.toFixed(1) : '–',
+            ...(hasLimits
+              ? [
+                  <View key="lim" style={{ alignItems: 'flex-end' }}>
+                    <LimitMark lim={plan.waypoints[i + 1]?.lim} size={11} />
+                  </View>,
+                ]
+              : []),
           ]}
         />
       ))}
-      <TRow bold flex={flex} cells={['Total', '', t.dist.toFixed(1), '', t.minutes != null ? timeText(t.minutes) : '–', t.fuel != null ? t.fuel.toFixed(1) : '–']} />
+      <TRow bold flex={flex} cells={['Total', '', t.dist.toFixed(t.dist >= 1000 ? 0 : 1), '', t.minutes != null ? timeText(t.minutes) : '–', t.fuel != null ? t.fuel.toFixed(1) : '–', ...(hasLimits ? [''] : [])]} />
+      <ProcedureBriefing waypoints={plan.waypoints} profile={profile} />
+      <SpeedBriefing waypoints={plan.waypoints} profile={profile} perf={perfOf} />
       {result.legs.length > 1 ? (
         <Note>
           Active leg {result.legs[result.activeLeg].from || '·'} → {result.legs[result.activeLeg].to || '·'} · {nmText(result.remaining.dist)} to go

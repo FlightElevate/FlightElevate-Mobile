@@ -10,6 +10,7 @@
 import { distanceNm, trueCourse } from '../aviation/navMath';
 import type { FuelInputsRaw } from './fuel';
 import { groundSpeed, windCorrection, type AircraftInput, type Wind } from './profile';
+import type { ProcLimit } from './procedures';
 
 export type { AircraftInput, Wind } from './profile';
 
@@ -39,6 +40,8 @@ export type Waypoint = {
   proc?: string;
   /** Charted altitude / speed limit at a procedure fix ("+3000 210 kt"). */
   limit?: string;
+  /** The same limit as numbers: floors / ceilings for the profile and the briefing. */
+  lim?: ProcLimit | null;
   /** RF leg ending here: a constant-radius arc around `center`. */
   arc?: { center: [number, number]; turn: 'L' | 'R' } | null;
 };

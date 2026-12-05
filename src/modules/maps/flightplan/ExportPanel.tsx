@@ -8,6 +8,7 @@ import { foreflightLink, foreflightRoute, toGarminFpl, toGpx, toKml } from './fo
 import type { FlightPlanState, PlanResult } from './flightPlan';
 import { buildIcaoFpl, fplFromPlan, validateIcaoPlan, type IcaoFields } from './icao';
 import { navlogText } from './navlog';
+import { useSpeedNotes } from './SpeedBriefing';
 import { Button, COLORS, Empty, Note, NumInput, Row, SectionTitle, Segmented, cardStyle } from './PlannerBits';
 import type { Perf, Profile } from './profile';
 import { fuelInputsOf } from './fuel';
@@ -26,6 +27,7 @@ const parseUtc = (s: string): Date | null => {
 
 export default function ExportPanel({ plan, result, profile, perf }: Props) {
   const wps = plan.waypoints;
+  const speedNotes = useSpeedNotes(wps, profile, perf);
   const name = [wps[0]?.ident, wps.at(-1)?.ident].filter(Boolean).join(' ') || 'Flight';
   const ffRoute = foreflightRoute(plan);
   const ffLink = useMemo(() => foreflightLink({ waypoints: wps, route: ffRoute, speedKt: plan.aircraft.tas, fuelGph: plan.aircraft.fuelBurnGph, altFt: plan.cruiseAltFt }), [wps, ffRoute, plan.aircraft.tas, plan.aircraft.fuelBurnGph, plan.cruiseAltFt]);
@@ -49,7 +51,7 @@ export default function ExportPanel({ plan, result, profile, perf }: Props) {
     <View>
       <SectionTitle>Share</SectionTitle>
       <View style={styles.buttons}>
-        <Button label="Nav log" onPress={() => share(`${name} nav log`, navlogText(result, { title: name, tas: plan.aircraft.tas }))} />
+        <Button label="Nav log" onPress={() => share(`${name} nav log`, navlogText(result, { title: name, tas: plan.aircraft.tas, waypoints: wps, profile, speedNotes }))} />
         <Button label="Garmin .fpl" onPress={() => share(`${name}.fpl`, toGarminFpl(wps, { name }))} />
         <Button label="GPX" onPress={() => share(`${name}.gpx`, toGpx(wps, { name }))} />
         <Button label="KML" onPress={() => share(`${name}.kml`, toKml(wps, { name }))} />

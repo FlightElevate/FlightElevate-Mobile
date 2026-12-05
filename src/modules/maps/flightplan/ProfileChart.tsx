@@ -107,6 +107,19 @@ export default memo(function ProfileChart({ waypoints, terrain, profile, cruiseA
     for (let v = 0; v <= yMax + 1; v += step) ticks.push(v);
     const pointDist = terrain?.pointDist ?? profile?.pointDist ?? [];
     const marks = waypoints.map((w, i) => ({ ident: w.ident, x: x(pointDist[i] ?? 0), alt: altAt(profile, pointDist[i] ?? 0), label: true }));
+    // Charted limits at their fixes: a bar with a tick down at a ceiling (stay under), a tick up at
+    // a floor (stay over); amber when the plan does not meet it.
+    const bad = new Set((profile?.limits ?? []).filter((c) => !c.ok).map((c) => c.index));
+    const limits = waypoints.flatMap((w, i) => {
+      const l = w.lim;
+      if (!l) return [];
+      const color = bad.has(i) ? COL.amber : COL.ink;
+      const at = x(pointDist[i] ?? 0);
+      const out: { x: number; y: number; ceiling: boolean; color: string }[] = [];
+      if (l.altHi != null) out.push({ x: at, y: y(l.altHi), ceiling: true, color });
+      if (l.altLo != null) out.push({ x: at, y: y(l.altLo), ceiling: false, color });
+      return out;
+    });
     // Labels only where there is room (SIDs / STARs put many points close together); the first and
     // last always show.
     const GAP = 56;
@@ -121,7 +134,7 @@ export default memo(function ProfileChart({ waypoints, terrain, profile, cruiseA
       profile && profile.tocDist > 0 && profile.tocDist < total ? { label: 'TOC', x: x(profile.tocDist), y: y(profile.topAltFt) } : null,
       profile && profile.todDist != null && profile.todDist > 0 && profile.todDist < total ? { label: 'TOD', x: x(profile.todDist), y: y(profile.topAltFt) } : null,
     ].filter(Boolean) as { label: string; x: number; y: number }[];
-    return { bars, segs, ticks, y, marks, phase, highest, minClear: minClear as { ft: number; dist: number } | null, H };
+    return { bars, segs, ticks, y, marks, limits, bad: bad.size, phase, highest, minClear: minClear as { ft: number; dist: number } | null, H };
   }, [size, terrain, profile, cruiseAltFt, waypoints]);
 
   return (
@@ -146,6 +159,9 @@ export default memo(function ProfileChart({ waypoints, terrain, profile, cruiseA
               style={{ position: 'absolute', left: s.left, top: s.top, width: s.width, height: 3, backgroundColor: COL.route, borderRadius: 1.5, transform: [{ rotate: `${s.angle}rad` }] }}
             />
           ))}
+          {chart.limits.map((l, i) => (
+            <View key={`lim${i}`} pointerEvents="none" style={[styles.limBar, { left: l.x - 8, top: l.y - (l.ceiling ? 0 : 5), borderColor: l.color }, l.ceiling ? styles.limCeil : styles.limFloor]} />
+          ))}
           {chart.phase.map((p) => (
             <View key={p.label} style={[styles.phase, { left: p.x - 16, top: p.y - 20 }]}>
               <Text style={styles.phaseText}>{p.label}</Text>
@@ -163,6 +179,7 @@ export default memo(function ProfileChart({ waypoints, terrain, profile, cruiseA
           <Text style={styles.summary} numberOfLines={1}>
             Highest ground {fmt(chart.highest.ft)} ft
             {chart.minClear ? ` · lowest clearance ${fmt(chart.minClear.ft)} ft` : ''}
+            {chart.limits.length ? (chart.bad ? ` · ${chart.bad} procedure limit${chart.bad > 1 ? 's' : ''} to check` : ' · meets procedure limits') : ''}
             {!profile ? ' · set a cruise altitude for climb and descent' : ''}
             {terrain === null ? ' · ground not available offline yet' : ''}
           </Text>
@@ -188,6 +205,9 @@ const styles = StyleSheet.create({
   markLine: { position: 'absolute', width: StyleSheet.hairlineWidth, backgroundColor: '#9aa3b2' },
   markLabel: { position: 'absolute', width: 80, textAlign: 'center', fontSize: 11, fontWeight: '700', color: COL.ink },
   phase: { position: 'absolute', width: 32, alignItems: 'center' },
+  limBar: { position: 'absolute', width: 16, height: 5, borderLeftWidth: 1.5, borderRightWidth: 1.5 },
+  limCeil: { borderTopWidth: 2 },
+  limFloor: { borderBottomWidth: 2 },
   phaseText: { fontSize: 10, fontWeight: '800', color: COL.route },
   summary: { position: 'absolute', left: PAD.left, right: 110, top: 4, fontSize: 12, color: COL.faint },
   loading: { position: 'absolute', right: PAD.right, top: 2, flexDirection: 'row', alignItems: 'center', gap: 6 },

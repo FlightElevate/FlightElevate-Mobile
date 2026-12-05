@@ -134,7 +134,11 @@ const SectionalLayer = memo(function SectionalLayer({
 /** The real map (iOS and Android). The web build uses NativeMap.web.tsx instead. */
 export default function NativeMap() {
   const insets = useSafeAreaInsets();
-  const { width, height } = useWindowDimensions();
+  const { width: winW, height } = useWindowDimensions();
+  // Room for the floating panels: the window less the side safe areas. On the iPhone Duo (and in
+  // landscape) iOS puts the tab bar down the right side and reports it as a right inset; the map
+  // itself still runs under it, the panels and buttons stop at its edge.
+  const width = winW - insets.left - insets.right;
   const { filters, update, reset } = useMapFilters();
   const aviation = useAviationData();
   const installedById = useInstalledRegions();
@@ -152,7 +156,8 @@ export default function NativeMap() {
   const routeRef = useRef(route);
   routeRef.current = route;
   // Landscape iPad: the route strip on top, profile / nav log below, the full planner on demand.
-  const wide = width >= 900 && width > height;
+  // Landscape split layout: decided on the whole window, so the tab bar column doesn't change it.
+  const wide = winW >= 900 && winW > height;
   const [selected, setSelected] = useState<number | null>(null);
   const selectedRef = useRef<number | null>(null);
   selectedRef.current = selected;
@@ -641,6 +646,8 @@ export default function NativeMap() {
         <LiveLayers metars={filters.metars} tfrs={filters.tfrs} radar={filters.radar} sigwx={filters.sigwx} radarMinutesAgo={radarAgo} radarPreload={filters.radar && radarAgo !== 0} />
       </MapLibreMap>
 
+      {/* Everything floating over the map, kept clear of the side safe areas (tab bar column). */}
+      <View style={[StyleSheet.absoluteFill, { left: insets.left, right: insets.right }]} pointerEvents="box-none">
       {/* Slim top bar (top-right: on iPad the window controls take the top-left corner). */}
       <View style={[styles.topBar, { top, left: layout.mapLeft + RAIL_W + 8, right: layout.mapRight }]} pointerEvents="box-none">
         {useDownloaded && (
@@ -761,10 +768,11 @@ export default function NativeMap() {
           area={{ top: top + 52, bottom: layout.bottom, left: 0, right: 0 }}
           focus={chart && chartAt ? { center: chartAt, zoom: 12 } : undefined}
           showPosition={locating}
-          label={chart ? 'Map · tap to swap' : 'Map · tap to open'}
+          label={width < 500 ? 'Map' : chart ? 'Map · tap to swap' : 'Map · tap to open'}
           onPress={() => (chart ? setChartSwapped(true) : (setEditOpen(false), setOpen(null)))}
-          width={Math.min(300, width * 0.42)}
-          height={Math.min(220, height * 0.24)}
+          // Small on narrow screens (folded iPhone Duo, phones) so it covers less of the form; drag to move.
+          width={width < 500 ? 124 : Math.min(300, width * 0.42)}
+          height={width < 500 ? 104 : Math.min(220, height * 0.24)}
         />
       ) : null}
 
@@ -773,6 +781,7 @@ export default function NativeMap() {
           <Text style={styles.errorText}>The map could not load. Check your connection and try again.</Text>
         </View>
       )}
+      </View>
     </View>
   );
 }

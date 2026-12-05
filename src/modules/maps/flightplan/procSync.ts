@@ -5,9 +5,9 @@ import { useEffect, useState } from 'react';
 
 import { loadAirportIndex } from '../aviation/airportSearch';
 import { getFlightPlan, setFlightPlan } from './store';
-import { withParsedRoute, type FlightPlanState } from './flightPlan';
+import { withApproachPoints, withParsedRoute, type FlightPlanState } from './flightPlan';
 import { loadNavData } from './navData';
-import { loadProcedures, type AirportProcedures } from './procedures';
+import { approachPoints, loadProcedures, type AirportProcedures } from './procedures';
 import { parseRouteSafe } from './routeParser';
 
 /** Procedures of an airport: undefined while loading, null when it has none (or isn't in the US). */
@@ -28,10 +28,19 @@ export function useAirportProcedures(ident: string | null | undefined): AirportP
 }
 
 const words = (route: string) => route.split(/\s+/).filter(Boolean);
+/** Routes already read again for missing limits, so a route that still lacks them is not read in a loop. */
+const refreshed = new Set<string>();
 
-/** Route words that should be procedures but have no points in the plan yet. */
+/**
+ * Route words that should be procedures but have no points in the plan yet, or procedure points
+ * saved before limits were kept as numbers (no `lim`): those are read again.
+ */
 function missing(plan: FlightPlanState, dep: AirportProcedures | null, arr: AirportProcedures | null): boolean {
   const w = words(plan.route);
+  if (!refreshed.has(plan.route) && plan.waypoints.some((p) => p.proc && p.proc !== '@APP' && !('lim' in p))) {
+    refreshed.add(plan.route);
+    return true;
+  }
   return w.some((x, i) => {
     if (i === 0 || i === w.length - 1) return false;
     const looks = x.includes('.') || Boolean(dep?.sids?.[x] || arr?.stars?.[x]);
@@ -59,12 +68,27 @@ export function useProcedureSync(plan: FlightPlanState): { dep: AirportProcedure
         user: current.waypoints.filter((w) => w.type === 'user'),
         procs: { dep, arr, depRunway: current.departureRunway ?? null, arrRunway: current.arrivalRunway ?? null },
       });
-      if (parsed.waypoints.some((w) => w.proc)) setFlightPlan({ ...withParsedRoute(current, current.route, parsed.waypoints), activeLeg: current.activeLeg });
+      if (!parsed.waypoints.some((w) => w.proc)) return;
+      const next = withParsedRoute(current, current.route, parsed.waypoints);
+      setFlightPlan({ ...next, activeLeg: current.activeLeg });
     })();
     return () => {
       live = false;
     };
   }, [dep, arr, plan]);
+
+  // An approach saved before limits were kept as numbers: build its points again.
+  useEffect(() => {
+    const a = plan.approach;
+    if (!arr || !a || a.airport !== last?.ident || refreshed.has(`@APP ${a.id}`) || !a.points.some((p) => !('lim' in p))) return;
+    refreshed.add(`@APP ${a.id}`);
+    const fresh = approachPoints(arr, a.id, a.transition);
+    if (!fresh) return;
+    const current = getFlightPlan();
+    if (current.approach?.id !== a.id) return;
+    const approach = { ...a, points: fresh.points, missed: fresh.missed };
+    setFlightPlan({ ...current, approach, waypoints: withApproachPoints(current.waypoints, approach) });
+  }, [arr, plan.approach, last?.ident]);
 
   return { dep, arr };
 }
