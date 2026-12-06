@@ -9,6 +9,7 @@
 //
 // Constant climb / descent rates, no taxi, run-up or pattern. Very approximate.
 // For planning reference only. Not for navigation.
+import type { AircraftRef } from './aircraft';
 import { distanceNm, trueCourse } from '../aviation/navMath';
 import type { ProcLimit } from './procedures';
 
@@ -31,6 +32,10 @@ export type AircraftInput = {
   descentGph?: number | null;
   /** Cruise by altitude from the POH / AFM: TAS and fuel flow at each altitude (blended between rows). */
   cruiseTable?: CruiseRow[] | null;
+  /** The aircraft picked for the plan (aircraft.ts), if any. */
+  ref?: AircraftRef | null;
+  /** Aircraft ID (registration): from the pick, or typed. */
+  registration?: string | null;
 };
 
 /** One row of a cruise-by-altitude table. */

@@ -1,13 +1,18 @@
 // Fuel & Weights panel (port of the website's flightplan/FuelWeightsSection): fuel on board, taxi,
 // reserve rule and (Part 91) weights in; fuel log, fuel summary and weight ladder out.
 // Maths in fuel.ts; inputs are saved in the flight plan (plan.fuel).
-import { useMemo } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { useEffect, useMemo, useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { nmText, timeText } from '../aviation/navMath';
 import { FUEL_TYPES, fuelInputsOf, fuelLog, fuelSummary, fuelWarnings, OPERATIONS, RESERVE_RULES, weightLadder, type FuelInputsRaw, type FuelTypeId, type OperationId, type ReserveRuleId } from './fuel';
 import { COLORS, Empty, Note, NumInput, Row, SectionTitle, Segmented, TRow } from './PlannerBits';
 import type { PanelProps } from './ProfilePanels';
+import { lastFlightFuel } from './aircraft';
+import type { SavedFlight } from './flightPlan';
+import { WbLoadView, WbResultView } from './PlannerWeightBalance';
+import { loadSavedFlights } from './store';
+import { usePlannerWb } from './usePlannerAircraft';
 
 export default function FuelPanel({ plan, waypoints, perf, profile, onChange }: PanelProps) {
   const raw = useMemo<FuelInputsRaw>(() => plan.fuel || {}, [plan.fuel]);
@@ -16,7 +21,22 @@ export default function FuelPanel({ plan, waypoints, perf, profile, onChange }: 
   const cruiseGph = perf.cruiseGph;
   const summary = useMemo(() => fuelSummary(profile, inputs, cruiseGph), [profile, inputs, cruiseGph]);
   const log = useMemo(() => fuelLog(profile, { names: waypoints.map((w) => w.ident), fobGal: inputs.fobGal, taxiGal: summary.taxi }), [profile, waypoints, inputs.fobGal, summary.taxi]);
-  const weights = inputs.operation === 'part91' ? weightLadder(inputs, summary) : null;
+  // A school aircraft picked in the plan brings its weight and balance profile.
+  const ref = plan.aircraft.ref ?? null;
+  const fuelGal = useMemo(() => ({ fob: inputs.fobGal, taxi: summary.taxi, trip: summary.trip }), [inputs.fobGal, summary.taxi, summary.trip]);
+  const wb = usePlannerWb(ref, raw.wb, fuelGal);
+  const wbReady = wb.status === 'ready';
+  const weights = inputs.operation === 'part91' && !wbReady ? weightLadder(inputs, summary) : null;
+  // The pilot enters FOB every flight; the last plan's landing fuel for this aircraft is only offered.
+  const [saved, setSaved] = useState<SavedFlight[]>([]);
+  useEffect(() => {
+    let live = true;
+    loadSavedFlights().then((l) => live && setSaved(l));
+    return () => {
+      live = false;
+    };
+  }, []);
+  const lastFuel = useMemo(() => (inputs.fobGal == null ? lastFlightFuel(saved, plan) : null), [saved, plan, inputs.fobGal]);
   const warnings = fuelWarnings(log, summary, weights);
 
   // Fuel is typed and shown in the aircraft's unit (gal for avgas, lb for Jet A) and kept in gallons.
@@ -44,6 +64,14 @@ export default function FuelPanel({ plan, waypoints, perf, profile, onChange }: 
         <Text style={styles.hint}>usable max</Text>
         {fuelInput('Usable fuel capacity', inputs.capacityGal, (g) => set({ capacityGal: g }))}
       </Row>
+      {lastFuel ? (
+        <Pressable onPress={() => set({ fobGal: lastFuel.gal })} style={({ pressed }) => [styles.suggest, pressed && { opacity: 0.7 }]} accessibilityRole="button" accessibilityHint="Check the tanks: this is what the last plan expected, not a reading">
+          <Text style={styles.suggestText}>
+            Last plan in {lastFuel.registration}
+            {lastFuel.name ? ` (${lastFuel.name})` : ''} planned to land with {fuelText(lastFuel.gal)}. <Text style={styles.suggestUse}>Use as FOB</Text>
+          </Text>
+        </Pressable>
+      ) : null}
       <Row label="Taxi">
         <Segmented<'minutes' | 'amount'>
           value={inputs.taxiMode}
@@ -74,7 +102,18 @@ export default function FuelPanel({ plan, waypoints, perf, profile, onChange }: 
       </Row>
       <Note>{rule.note}. Fuel flows come from Profile.</Note>
 
-      {inputs.operation === 'part91' ? (
+      {ref?.kind === 'school' && !wbReady && wb.status !== 'none' ? (
+        <Note tone={wb.status === 'error' ? 'bad' : undefined}>
+          {wb.status === 'loading'
+            ? `Loading ${ref.registration || 'the aircraft'}'s weight and balance…`
+            : wb.status === 'noProfile'
+              ? `${ref.registration || 'This aircraft'} has no weight and balance profile yet. An admin sets it up on the aircraft page.`
+              : wb.error}
+        </Note>
+      ) : null}
+      {wbReady ? (
+        <WbLoadView wb={wb} load={raw.wb} onLoad={(next) => set({ wb: next })} />
+      ) : inputs.operation === 'part91' ? (
         <>
           <SectionTitle>Weights (lb)</SectionTitle>
           <Row label="Aircraft">
@@ -90,8 +129,8 @@ export default function FuelPanel({ plan, waypoints, perf, profile, onChange }: 
           </Row>
           <Note>Empty limits blank = not checked. CG stays in weight and balance.</Note>
         </>
-      ) : (
-        <Note>{inputs.operation === 'school' ? "Weights for flight school flights stay in the reservation's weight and balance." : 'Part 135 weights (PTOW, GTOW, load manifest) will come from dispatch.'}</Note>
+      ) : ref?.kind === 'school' ? null : (
+        <Note>{inputs.operation === 'school' ? 'Pick a school aircraft under Plan to work out weight and balance from its profile. Load sheets are still saved on the reservation.' : 'Part 135 weights (PTOW, GTOW, load manifest) will come from dispatch.'}</Note>
       )}
 
       {!profile ? (
@@ -159,6 +198,7 @@ export default function FuelPanel({ plan, waypoints, perf, profile, onChange }: 
           <Note>Compare the gauges with the fuel log at TOC. Planning reference only, not a dispatch release; climb, cruise and descent figures are approximate.</Note>
         </>
       )}
+      {wbReady ? <WbResultView wb={wb} /> : null}
     </View>
   );
 }
@@ -174,4 +214,7 @@ const styles = StyleSheet.create({
   warn: { marginHorizontal: 12, marginTop: 6, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, fontSize: 13, fontWeight: '600', overflow: 'hidden' },
   warnRed: { backgroundColor: '#fdecea', color: '#9f2a1d' },
   warnAmber: { backgroundColor: '#fff4e0', color: COLORS.amber },
+  suggest: { marginHorizontal: 12, marginTop: 4, paddingHorizontal: 10, paddingVertical: 8, borderRadius: 8, backgroundColor: '#eaf3fd', borderWidth: StyleSheet.hairlineWidth, borderColor: '#a9cdf3' },
+  suggestText: { fontSize: 13, color: COLORS.sky },
+  suggestUse: { fontWeight: '700', textDecorationLine: 'underline' },
 });

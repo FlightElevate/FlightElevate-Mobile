@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { courseText, distanceNm, nmText, timeText } from '../aviation/navMath';
 import { loadAirportIndex, searchAirports, type IndexedAirport } from '../aviation/airportSearch';
@@ -20,7 +20,11 @@ import {
   type SavedFlight,
   type Waypoint,
 } from './flightPlan';
+import AircraftPicker from './AircraftPicker';
+import { serverAircraftIds } from './aircraft';
 import FuelPanel from './FuelPanel';
+import LegsPage from './LegsPage';
+import { fuelInputsOf, fuelSummary } from './fuel';
 import ProcedurePicker from './ProcedurePicker';
 import RecommendedCard from './RecommendedCard';
 import { badLegsFrom, setBadLegs } from './hints';
@@ -128,6 +132,13 @@ export default function RoutePlanner({ route: plan, onChange, onClose, near, onF
       : 'Add a departure and a destination';
 
   const panelProps = { plan, waypoints: wps, perf, profile, winds, onChange: change };
+  // Nav log style follows the operation (Fuel & weights) until the pilot picks one.
+  const operation = fuelInputsOf(plan.fuel).operation;
+  const [navStyleChoice, setNavStyleChoice] = useState<'legs' | 'training' | null>(null);
+  const navStyle = navStyleChoice ?? (operation === 'school' ? 'training' : 'legs');
+  const legsMc = useMemo(() => result.legs.map((l) => l.mc), [result.legs]);
+  // Planned fuel at landing, kept with a saved plan: the next flight's FOB suggestion.
+  const landingGal = useMemo(() => (profile && plan.fuel?.fobGal ? (fuelSummary(profile, fuelInputsOf(plan.fuel), perf.cruiseGph).landing ?? null) : null), [profile, plan.fuel, perf.cruiseGph]);
 
   return (
     <View style={styles.panel}>
@@ -138,21 +149,57 @@ export default function RoutePlanner({ route: plan, onChange, onClose, near, onF
             {subtitle}
           </Text>
         </View>
+        {/* New flight at the top where it is easy to reach; it asks first, since it clears the route. */}
+        <Pressable
+          onPress={() =>
+            Alert.alert('Start a new flight?', 'Clears the route, FOB and load. The aircraft and its numbers stay. Save this flight first to keep it.', [
+              { text: 'Cancel', style: 'cancel' },
+              { text: 'New flight', style: 'destructive', onPress: () => onChange(newFlight(planRef.current)) },
+            ])
+          }
+          disabled={wps.length === 0 && !plan.route}
+          hitSlop={8}
+          style={({ pressed }) => [styles.newBtn, pressed && { opacity: 0.6 }, wps.length === 0 && !plan.route && { opacity: 0.35 }]}
+          accessibilityRole="button"
+          accessibilityLabel="New flight"
+        >
+          <Text style={styles.newText}>New flight</Text>
+        </Pressable>
         <Pressable onPress={onClose} hitSlop={12} accessibilityRole="button" accessibilityLabel="Close flight plan">
           <Text style={styles.close}>Done</Text>
         </Pressable>
       </View>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.tabsScroll} contentContainerStyle={styles.tabs}>
+      {/* All tabs always in view: they wrap onto a second line when the panel is narrow. */}
+      <View style={[styles.tabsScroll, styles.tabs]} accessibilityRole="tablist">
         {TABS.map(([id, label]) => (
           <Pressable key={id} onPress={() => setTab(id)} style={[styles.pill, tab === id && styles.pillOn]} accessibilityRole="tab" accessibilityState={{ selected: tab === id }}>
             <Text style={[styles.pillText, tab === id && styles.pillTextOn]}>{label}</Text>
           </Pressable>
         ))}
-      </ScrollView>
+      </View>
 
       <ScrollView style={styles.flex} contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
-        {tab === 'plan' && <PlanTab plan={plan} change={change} onChange={onChange} index={index} near={near} focus={focus} />}
-        {tab === 'navlog' && <NavLogTab plan={plan} result={result} profile={profile} winds={winds} navWinds={navWinds} setNavWinds={setNavWinds} change={change} />}
+        {tab === 'plan' && <PlanTab plan={plan} change={change} onChange={onChange} index={index} near={near} focus={focus} landingGal={landingGal} />}
+        {tab === 'navlog' && (
+          <>
+            {/* Part 91 / 135: the briefing LEGS page, as the FMS shows it. Flight school: the training nav log. */}
+            <View style={styles.navStyle}>
+              <Segmented<'legs' | 'training'>
+                value={navStyle}
+                options={[
+                  ['legs', 'Briefing (FMS legs)'],
+                  ['training', 'Training nav log'],
+                ]}
+                onChange={setNavStyleChoice}
+              />
+            </View>
+            {navStyle === 'legs' ? (
+              <LegsPage plan={plan} legsMc={legsMc} profile={profile} perf={perf} change={change} />
+            ) : (
+              <NavLogTab plan={plan} result={result} profile={profile} winds={winds} navWinds={navWinds} setNavWinds={setNavWinds} change={change} />
+            )}
+          </>
+        )}
         {tab === 'profile' && <ProfileSection {...panelProps} />}
         {tab === 'altitudes' && <AltitudesSection {...panelProps} elev={elev} />}
         {tab === 'fuel' && <FuelPanel {...panelProps} />}
@@ -172,6 +219,7 @@ function PlanTab({
   index,
   near,
   focus,
+  landingGal,
 }: {
   plan: FlightPlanState;
   change: (patch: Partial<FlightPlanState>) => void;
@@ -179,6 +227,7 @@ function PlanTab({
   index: IndexedAirport[] | null;
   near?: [number, number];
   focus: (list: readonly Waypoint[]) => void;
+  landingGal: number | null;
 }) {
   const wps = plan.waypoints;
   const ac = plan.aircraft;
@@ -218,8 +267,68 @@ function PlanTab({
   const tokens = parsed && parsed.text === plan.route ? parsed.tokens : [];
   const altDist = (a: Waypoint) => (wps.length ? distanceNm(wps[wps.length - 1].lon, wps[wps.length - 1].lat, a.lon, a.lat) : null);
 
+  // From / To, as on the website: the first and last points of the route. Changing one drops the
+  // SID (or STAR and approach) that belonged to the old airport, and its runway.
+  const first = wps[0];
+  const last = wps.length > 1 ? wps[wps.length - 1] : null;
+  const setFrom = (a: Waypoint) => {
+    const rest = wps.slice();
+    if (rest[0]?.type === 'airport') {
+      rest.shift();
+      while (rest.length && rest[0].proc && rest[0].proc !== '@APP') rest.shift();
+    }
+    const next = withWaypoints({ ...plan, departureRunway: null }, [a, ...rest]);
+    onChange(next);
+    focus(next.waypoints);
+  };
+  const setTo = (a: Waypoint) => {
+    const rest = wps.slice();
+    if (rest.length > 1 && rest[rest.length - 1].type === 'airport') {
+      rest.pop();
+      while (rest.length > 1 && rest[rest.length - 1].proc) rest.pop();
+    }
+    const next = withWaypoints({ ...plan, arrivalRunway: null, approach: null }, [...rest, a]);
+    onChange(next);
+    focus(next.waypoints);
+  };
+
   return (
     <View>
+      <SectionTitle>From / To</SectionTitle>
+      <View style={[cardStyle, styles.ends]}>
+        <View style={styles.end}>
+          <Text style={styles.endLabel}>From</Text>
+          {first ? (
+            <Text style={styles.endValue} numberOfLines={1}>
+              {first.ident} <Text style={styles.endName}>{first.name}</Text>
+            </Text>
+          ) : null}
+          <SearchBox index={index} near={near} airportsOnly placeholder={first ? 'Change departure' : 'Departure airport'} onPick={setFrom} />
+        </View>
+        <Pressable
+          onPress={() => onChange(reverseRoute(plan))}
+          disabled={!first || !last}
+          style={({ pressed }) => [styles.swap, (!first || !last) && { opacity: 0.35 }, pressed && { opacity: 0.6 }]}
+          accessibilityRole="button"
+          accessibilityLabel="Swap From and To"
+        >
+          <Text style={styles.swapText}>⇄</Text>
+        </Pressable>
+        <View style={styles.end}>
+          <Text style={styles.endLabel}>To</Text>
+          {last ? (
+            <Text style={styles.endValue} numberOfLines={1}>
+              {last.ident} <Text style={styles.endName}>{last.name}</Text>
+            </Text>
+          ) : null}
+          {first ? (
+            <SearchBox index={index} near={near} airportsOnly placeholder={last ? 'Change destination' : 'Destination airport'} onPick={setTo} />
+          ) : (
+            <Text style={styles.hintInline}>Set From first</Text>
+          )}
+        </View>
+      </View>
+
       <SectionTitle>Route</SectionTitle>
       <View style={cardStyle}>
         <TextInput
@@ -303,11 +412,11 @@ function PlanTab({
       <View style={styles.buttons}>
         <Button label="Reverse" onPress={() => onChange(reverseRoute(plan))} disabled={wps.length < 2} />
         <Button label="Zoom to route" onPress={() => focus(wps)} disabled={wps.length < 2} />
-        <Button label="New flight" tone="danger" onPress={() => onChange(newFlight(plan))} disabled={wps.length === 0 && !plan.route} />
       </View>
 
       <SectionTitle>Aircraft and altitude</SectionTitle>
       <View style={cardStyle}>
+        <AircraftPicker plan={plan} change={change} />
         <Row label="Speed">
           <NumInput label="Cruise speed in knots" value={ac.tas} onChange={(v) => change({ aircraft: { ...ac, tas: v || 110 } })} unit="kt TAS" />
         </Row>
@@ -347,7 +456,7 @@ function PlanTab({
         ) : null}
       </View>
 
-      <SavedFlights plan={plan} onOpen={(p) => (onChange(p), focus(p.waypoints))} />
+      <SavedFlights plan={plan} landingGal={landingGal} onOpen={(p) => (onChange(p), focus(p.waypoints))} />
     </View>
   );
 }
@@ -545,7 +654,7 @@ function NavLogTab({
 
 /* ---------- Saved flights ---------- */
 
-function SavedFlights({ plan, onOpen }: { plan: FlightPlanState; onOpen: (p: FlightPlanState) => void }) {
+function SavedFlights({ plan, landingGal, onOpen }: { plan: FlightPlanState; landingGal: number | null; onOpen: (p: FlightPlanState) => void }) {
   const [flights, setFlights] = useState<SavedFlight[]>([]);
   const flightsRef = useRef<SavedFlight[]>([]);
   const [remote, setRemote] = useState<ServerPlanSummary[]>([]);
@@ -585,11 +694,14 @@ function SavedFlights({ plan, onOpen }: { plan: FlightPlanState; onOpen: (p: Fli
     const p = planRef.current;
     const name = p.waypoints.length > 1 ? `${p.waypoints[0].ident} → ${p.waypoints[p.waypoints.length - 1].ident}` : p.name || 'Flight';
     const id = p.id || `f${Date.now()}`;
-    const saved: FlightPlanState = { ...p, id, name };
+    const fuel = { ...(p.fuel || {}) };
+    if (landingGal != null) fuel.landingGal = Math.round(landingGal * 10) / 10;
+    else delete fuel.landingGal;
+    const saved: FlightPlanState = { ...p, id, name, fuel };
     store([{ id, name, savedAt: new Date().toISOString(), plan: saved }, ...flightsRef.current.filter((f) => f.id !== id)].slice(0, 30));
     onOpen(saved);
     setNote('Saving…');
-    saveServerPlan(saved).then(
+    saveServerPlan(saved, serverAircraftIds(saved)).then(
       (rec) => {
         if (!rec?.id) throw new Error('no id');
         // Remember the server's id so the next save adds a revision instead of a new plan.
@@ -670,8 +782,18 @@ const styles = StyleSheet.create({
   title: { fontSize: 22, fontWeight: '800', color: COLORS.ink },
   sub: { fontSize: 13, color: COLORS.route, fontWeight: '600', marginTop: 1 },
   close: { fontSize: 16, fontWeight: '600', color: COLORS.blue },
+  navStyle: { marginHorizontal: 12, marginTop: 10, alignSelf: 'flex-start' },
+  newBtn: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: 8, borderWidth: StyleSheet.hairlineWidth, borderColor: '#f0a99f', backgroundColor: '#fdf1ef' },
+  newText: { fontSize: 15, fontWeight: '600', color: COLORS.red },
   tabsScroll: { flexGrow: 0, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: COLORS.rule },
-  tabs: { paddingHorizontal: 12, paddingVertical: 8, gap: 6 },
+  ends: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start', gap: 8, padding: 12 },
+  end: { flexGrow: 1, flexBasis: 160, minWidth: 0, gap: 4 },
+  endLabel: { fontSize: 11, fontWeight: '700', color: COLORS.muted, textTransform: 'uppercase' },
+  endValue: { fontSize: 17, fontWeight: '800', color: COLORS.ink },
+  endName: { fontSize: 12, fontWeight: '400', color: COLORS.muted },
+  swap: { alignSelf: 'center', width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.box },
+  swapText: { fontSize: 18, fontWeight: '700', color: COLORS.ink },
+  tabs: { flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: 12, paddingVertical: 8, gap: 6 },
   pill: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: 10, backgroundColor: '#f1f5f9' },
   pillOn: { backgroundColor: COLORS.ink },
   pillText: { fontSize: 14, fontWeight: '600', color: '#334155' },

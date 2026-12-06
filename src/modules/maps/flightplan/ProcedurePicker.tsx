@@ -34,10 +34,10 @@ function current(route: string, kind: Kind, procs: AirportProcedures | null | un
   return { id, transition: parts.find((p) => p !== id && !/^RW\d/.test(p)) || null };
 }
 
-type Item<T> = { key: T; text: string; sub?: string };
+export type Item<T> = { key: T; text: string; sub?: string };
 
 /** A dropdown: the field shows the choice; tapping opens the list (with "None" to clear). */
-function Select<T extends string>({ items, value, onPick, label, dim, placeholder = 'None' }: { items: Item<T>[]; value: T | null; onPick: (v: T | null) => void; label: string; dim?: (k: T) => boolean; placeholder?: string }) {
+export function Select<T extends string>({ items, value, onPick, label, dim, placeholder = 'None' }: { items: Item<T>[]; value: T | null; onPick: (v: T | null) => void; label: string; dim?: (k: T) => boolean; placeholder?: string }) {
   const [open, setOpen] = useState(false);
   if (!items.length) return null;
   const cur = items.find((it) => it.key === value) ?? null;

@@ -7,6 +7,7 @@
 //
 // Fuel quantities are kept in US gallons; pounds = gallons x density of the fuel type.
 // Weights are in pounds. Planning reference only, not a dispatch release. Very approximate.
+import type { WbLoad } from './aircraft';
 import type { Profile } from './profile';
 
 export type FuelTypeId = 'avgas' | 'jeta';
@@ -52,6 +53,10 @@ export type FuelInputsRaw = {
   mlwLb?: number | null;
   mzfwLb?: number | null;
   maxRampLb?: number | null;
+  /** Weight and balance load on a school aircraft's profile (aircraft.ts). */
+  wb?: WbLoad;
+  /** Planned fuel at landing, kept when the plan is saved: the next flight's FOB suggestion. */
+  landingGal?: number | null;
 };
 
 export type FuelInputs = {

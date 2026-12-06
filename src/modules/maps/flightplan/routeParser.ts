@@ -249,7 +249,10 @@ export function parseRoute(text: string, ctx: ParseContext = {}): ParsedRoute {
       t.note = `${before.ident || 'Point'} and ${after.ident || 'point'} are not both on ${t.text}`;
       return;
     }
-    t.points = path;
+    t.points = path.map((w) => ({ ...w, via: t.text }));
+    // The point the airway ends at is flown on the airway too.
+    const nextTok = tokens.slice(i + 1).find((x) => x.points.length);
+    if (nextTok) nextTok.points = [{ ...nextTok.points[0], via: t.text }, ...nextTok.points.slice(1)];
   });
   // The same point twice in a row (the airway's end and the typed fix) is one point.
   const flat = tokens.flatMap((t) => t.points);

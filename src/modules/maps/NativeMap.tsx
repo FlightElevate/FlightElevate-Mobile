@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { LogBox, PanResponder, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Alert, LogBox, PanResponder, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import {
   Camera,
   Layer,
@@ -14,6 +14,7 @@ import {
 } from '@maplibre/maplibre-react-native';
 import { useNetInfo } from '@react-native-community/netinfo';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SymbolView, type SFSymbol } from 'expo-symbols';
 
 import { SettingsButton } from '@/modules/ui';
 import AirportPanel, { type AirportTarget } from './AirportPanel';
@@ -44,7 +45,7 @@ const START = { center: [-98.5, 39.5] as [number, number], zoom: 3.5 };
  * The first GPS fix. Native getCurrentPosition can wait forever until location updates are
  * running, so listen for the first update too (which starts them) and give up after 20 s.
  */
-function firstFix(): Promise<GeolocationPosition | undefined> {
+function firstFix(timeoutMs = 20000): Promise<GeolocationPosition | undefined> {
   return new Promise((resolve) => {
     let done = false;
     const finish = (position: GeolocationPosition | undefined) => {
@@ -55,7 +56,7 @@ function firstFix(): Promise<GeolocationPosition | undefined> {
       resolve(position);
     };
     const onUpdate = (position: GeolocationPosition) => finish(position);
-    const timer = setTimeout(() => finish(undefined), 20000);
+    const timer = setTimeout(() => finish(undefined), timeoutMs);
     LocationManager.addListener(onUpdate);
     LocationManager.getCurrentPosition().then((p) => p && finish(p), () => {});
   });
@@ -177,6 +178,8 @@ export default function NativeMap() {
   // Camera moves sent before the map has loaded are dropped, so wait for it to load.
   const [mapReady, setMapReady] = useState(false);
   const [startCenter, setStartCenter] = useState<{ center: [number, number]; fix: boolean } | null>(null);
+  /** The latest GPS fix and when it was taken (for Direct to). */
+  const lastFix = useRef<{ center: [number, number]; at: number; altFt?: number | null } | null>(null);
   useEffect(() => {
     let live = true;
     (async () => {
@@ -194,6 +197,7 @@ export default function NativeMap() {
       const position = await firstFix();
       if (!position || !live) return;
       const center: [number, number] = [position.coords.longitude, position.coords.latitude];
+      lastFix.current = { center, at: Date.now() };
       setStartCenter({ center, fix: true });
       void AsyncStorage.setItem(LAST_POSITION_KEY, JSON.stringify(center)).catch(() => {});
     })();
@@ -523,15 +527,49 @@ export default function NativeMap() {
   // Airport page actions: Direct to (from your position) and Add to route (into the nearest leg).
   const airportActions = useMemo(
     () => ({
-      onDirectTo: (a: AirportTarget) => {
+      // Direct to: a new route from where you are now to the airport. Asks the GPS for a fresh
+      // fix (8 s), else uses the last one if it is under 15 minutes old; with no position the
+      // plan is left as it is and you are told why.
+      onDirectTo: async (a: AirportTarget) => {
         const dest: Waypoint = { type: 'airport', ident: a.ident, name: a.name, lon: a.lon, lat: a.lat, elevation: a.elevation };
-        const here = startCenter?.fix ? startCenter.center : null;
-        const from: Waypoint | null = here ? { type: 'user', ident: 'GPS', name: 'Present position', lon: here[0], lat: here[1] } : null;
-        const next = withWaypoints(routeRef.current, from ? [from, dest] : [dest]);
+        let here: [number, number] | null = null;
+        let note = '';
+        // A fix from the last minute is current enough: no wait.
+        const fresh = lastFix.current && Date.now() - lastFix.current.at < 60000 ? lastFix.current.center : null;
+        if (fresh) here = fresh;
+        const granted = fresh ? true : await LocationManager.requestPermissions().catch(() => false);
+        if (!here && granted) {
+          setLocating(true);
+          const p = await firstFix(8000);
+          if (p) {
+            here = [p.coords.longitude, p.coords.latitude];
+            const alt = p.coords.altitude;
+            lastFix.current = { center: here, at: Date.now(), altFt: alt != null && Number.isFinite(alt) ? Math.round(alt * 3.28084) : null };
+            void AsyncStorage.setItem(LAST_POSITION_KEY, JSON.stringify(here)).catch(() => {});
+          }
+        }
+        const recent = lastFix.current;
+        if (!here && recent && Date.now() - recent.at < 15 * 60000) {
+          here = recent.center;
+          note = ` (position from ${Math.max(1, Math.round((Date.now() - recent.at) / 60000))} min ago)`;
+        }
+        if (!here) {
+          Alert.alert(
+            'No GPS position',
+            granted
+              ? `Direct to ${a.ident} needs your position, and the GPS has no fix yet. Try again in a moment, or set From and To in the planner.`
+              : `Direct to ${a.ident} needs your position. Allow location for FlightElevate in Settings, or set From and To in the planner.`,
+          );
+          return;
+        }
+        // In flight the profile starts at the GPS altitude (as the "field elevation" of this point).
+        const altFt = lastFix.current?.altFt;
+        const from: Waypoint = { type: 'user', ident: 'GPS', name: `Present position${note}`, lon: here[0], lat: here[1], elevation: altFt != null && altFt > 500 ? altFt : null };
+        const next = withWaypoints({ ...routeRef.current, departureRunway: null, arrivalRunway: null, approach: null }, [from, dest]);
         setRoute({ ...next, activeLeg: 0 });
         setOpen(null);
         setPlanning(true);
-        if (from) fitRoute(routeBounds([from, dest]));
+        fitRoute(routeBounds([from, dest]));
       },
       onAddToRoute: (a: AirportTarget) => {
         const placed = placeFromMap(
@@ -544,7 +582,7 @@ export default function NativeMap() {
         setPlanning(true);
       },
     }),
-    [setRoute, startCenter, fitRoute],
+    [setRoute, fitRoute],
   );
 
   const installed = useMemo(() => Object.values(installedById), [installedById]);
@@ -670,7 +708,7 @@ export default function NativeMap() {
       {/* Tool rail on the left edge: layers, radar, sectional, position, zoom. */}
       <View style={[styles.rail, { top: layout.railTop, left: layout.mapLeft }]}>
         <RailButton label="Layers" icon="≡" on={panelOpen} onPress={() => (setSearchOpen(null), setPanelOpen((o) => !o))} />
-        <RailButton label="Radar" icon="☂" on={filters.radar} onPress={() => update({ radar: !filters.radar })} />
+        <RailButton label="Radar" icon="◉" symbol="cloud.rain.fill" badge="play.fill" on={filters.radar} onPress={() => update({ radar: !filters.radar })} />
         <RailButton label="Sectional" icon="▦" on={filters.sectional} onPress={() => update({ sectional: !filters.sectional })} />
         <RailButton label={locating ? (follow ? 'Stop following' : 'Follow') : 'My position'} icon="➤" on={locating} onPress={() => void onLocate()} />
         <View style={styles.railRule} />
@@ -786,10 +824,23 @@ export default function NativeMap() {
   );
 }
 
-function RailButton({ label, icon, on, onPress }: { label: string; icon: string; on?: boolean; onPress: () => void }) {
+function RailButton({ label, icon, symbol, badge, on, onPress }: { label: string; icon: string; symbol?: SFSymbol; badge?: SFSymbol; on?: boolean; onPress: () => void }) {
+  const color = on ? '#fff' : '#1a1f26';
+  const text = <Text style={[styles.railIcon, on && styles.railIconOn]}>{icon}</Text>;
   return (
     <Pressable onPress={onPress} style={[styles.railBtn, on && styles.railBtnOn]} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected: !!on }} hitSlop={2}>
-      <Text style={[styles.railIcon, on && styles.railIconOn]}>{icon}</Text>
+      {symbol ? (
+        <View>
+          <SymbolView name={symbol} size={22} tintColor={color} type="monochrome" fallback={text} />
+          {badge ? (
+            <View style={[styles.railBadge, on && styles.railBadgeOn]}>
+              <SymbolView name={badge} size={8} tintColor={on ? '#208AEF' : '#fff'} type="monochrome" fallback={null} />
+            </View>
+          ) : null}
+        </View>
+      ) : (
+        text
+      )}
     </Pressable>
   );
 }
@@ -853,6 +904,9 @@ const styles = StyleSheet.create({
   railBtnOn: { backgroundColor: '#208AEF' },
   railIcon: { fontSize: 20, color: '#1a1f26' },
   railIconOn: { color: '#fff' },
+  // Small play badge on the radar button: the radar plays as a loop.
+  railBadge: { position: 'absolute', right: -7, bottom: -5, width: 15, height: 15, borderRadius: 8, backgroundColor: '#208AEF', alignItems: 'center', justifyContent: 'center', paddingLeft: 1, borderWidth: 1.5, borderColor: '#fff' },
+  railBadgeOn: { backgroundColor: '#fff', borderColor: '#208AEF' },
   railRule: { width: 28, height: StyleSheet.hairlineWidth, backgroundColor: '#d0d5dc', marginVertical: 4 },
   floating: { position: 'absolute' },
   radarWrap: { position: 'absolute', alignItems: 'flex-start' },

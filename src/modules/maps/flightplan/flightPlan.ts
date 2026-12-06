@@ -10,6 +10,7 @@
 import { distanceNm, trueCourse } from '../aviation/navMath';
 import type { FuelInputsRaw } from './fuel';
 import { groundSpeed, windCorrection, type AircraftInput, type Wind } from './profile';
+import type { HoldInfo, LegInfo, PreLeg } from './legDetail';
 import type { ProcLimit } from './procedures';
 
 export type { AircraftInput, Wind } from './profile';
@@ -44,6 +45,14 @@ export type Waypoint = {
   lim?: ProcLimit | null;
   /** RF leg ending here: a constant-radius arc around `center`. */
   arc?: { center: [number, number]; turn: 'L' | 'R' } | null;
+  /** Airway the leg to this point is flown on (V24, J45), for the LEGS page. */
+  via?: string;
+  /** Procedure points: how the leg to this point is flown, and its approach role (IAF, FAF...). */
+  leg?: LegInfo | null;
+  /** Legs before this point that end on an altitude, heading or vectors ("(1500)"). */
+  pre?: PreLeg[];
+  /** A charted hold at this point. */
+  hold?: HoldInfo | null;
 };
 
 /** The approach to the destination, kept with the plan so the route can end at the runway. */
@@ -78,6 +87,8 @@ export type FlightPlanState = {
   departureRunway?: string | null;
   arrivalRunway?: string | null;
   approach?: PlanApproach | null;
+  /** Briefing LEGS rows ticked as checked against the cockpit FMS (fmsLegs.ts row keys). */
+  legChecks?: string[];
 };
 
 export function emptyPlan(tas = 110): FlightPlanState {
@@ -218,9 +229,20 @@ export function reverseRoute(plan: FlightPlanState): FlightPlanState {
   return { ...withWaypoints(plan, plain), activeLeg: 0, departureRunway: null, arrivalRunway: null, approach: null };
 }
 
-/** A new empty plan that keeps the aircraft's numbers and fuel inputs. */
+/**
+ * A new empty plan that keeps the aircraft and its numbers and the fuel settings. FOB, the weight
+ * and balance load and the planned landing fuel belong to one flight: the pilot enters FOB again.
+ */
 export function newFlight(plan: FlightPlanState): FlightPlanState {
-  return { ...emptyPlan(plan.aircraft.tas), aircraft: plan.aircraft, fuel: plan.fuel, cruiseAltFt: plan.cruiseAltFt };
+  const fuel = plan.fuel ? { ...plan.fuel } : undefined;
+  if (fuel) {
+    delete fuel.fobGal;
+    delete fuel.wb;
+    delete fuel.landingGal;
+    delete fuel.peopleLb;
+    delete fuel.bagsLb;
+  }
+  return { ...emptyPlan(plan.aircraft.tas), aircraft: plan.aircraft, fuel, cruiseAltFt: plan.cruiseAltFt };
 }
 
 export type MapPoint = {

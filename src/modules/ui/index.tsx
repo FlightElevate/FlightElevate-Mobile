@@ -58,8 +58,14 @@ export function Screen({
   tab?: number;
 }) {
   const c = useColors();
-  const { bottom } = useSafeAreaInsets();
+  const insets = useSafeAreaInsets();
+  const { bottom } = insets;
   const aboveTabBar = !edgeToEdge && Platform.OS === 'ios' && !Platform.isPad;
+  // Where the tab bar is a column down one side (iPhone Duo, some window sizes), iOS reports it as
+  // a left or right safe area. Then the page keeps clear of it, and the actions sit in the bottom
+  // corner beside it with no point (there is no tab below them to point at). A notch in landscape
+  // gives equal insets on both sides, so it doesn't count.
+  const sideTabs = Math.abs(insets.left - insets.right) > 20;
   const glass = aboveTabBar && isLiquidGlassAvailable(); // iOS 26+: Apple's Liquid Glass, like the tab bar
   const scheme = useColorScheme() === 'dark' ? 'dark' : 'light'; // follows the phone's Light/Dark setting
   // The panel is only as wide as its buttons, centred over this screen's tab and kept inside the
@@ -68,16 +74,20 @@ export function Screen({
   const [panelW, setPanelW] = useState(0);
   const barW = screenW - 40; // the floating tab bar is inset 20 each side
   const tabX = tab !== undefined ? (barW * (tab + 0.5)) / 4 : barW / 2;
-  const panelPlace = {
-    marginLeft: panelW ? Math.min(Math.max(tabX - panelW / 2, 0), barW - panelW) : 0,
-    opacity: panelW ? 1 : 0,
-  };
+  const panelPlace = sideTabs
+    ? { alignSelf: 'flex-end' as const, opacity: panelW ? 1 : 0 }
+    : {
+        marginLeft: panelW ? Math.min(Math.max(tabX - panelW / 2, 0), barW - panelW) : 0,
+        opacity: panelW ? 1 : 0,
+      };
+  const pointAtTab = tab !== undefined && !sideTabs;
+  const sidePad = sideTabs ? { paddingLeft: 16 + insets.left, paddingRight: 16 + insets.right } : null;
   const measure = (e: { nativeEvent: { layout: { width: number } } }) => setPanelW(e.nativeEvent.layout.width);
   return (
     <View style={{ flex: 1, backgroundColor: c.background }}>
       <ScrollView
         style={{ flex: 1 }}
-        contentContainerStyle={[styles.screen, actions && aboveTabBar ? { paddingBottom: 48 + FLOAT_SPACE } : null]}
+        contentContainerStyle={[styles.screen, sidePad, actions && aboveTabBar ? { paddingBottom: 48 + FLOAT_SPACE } : null]}
         contentInsetAdjustmentBehavior="automatic"
         keyboardShouldPersistTaps="handled"
         refreshControl={refreshControl}>
@@ -86,13 +96,13 @@ export function Screen({
       {actions && aboveTabBar ? (
         // iPhone tab screens: actions float over the page (the list stays visible underneath),
         // just above the tab bar and lined up with it, with a small point aimed at this screen's tab.
-        <View pointerEvents="box-none" style={[styles.floatWrap, { bottom: bottom + 8 }]}>
+        <View pointerEvents="box-none" style={[styles.floatWrap, { bottom: bottom + 8 }, sideTabs ? { left: 16 + insets.left, right: 12 + insets.right } : null]}>
           {glass ? (
             <GlassContainer pointerEvents="box-none" spacing={12} style={styles.floatGlassGroup}>
               <GlassView glassEffectStyle="regular" colorScheme={scheme} onLayout={measure} style={[styles.floatPanel, panelPlace]}>
                 <OnGlass.Provider value>{actions}</OnGlass.Provider>
               </GlassView>
-              {tab !== undefined ? (
+              {pointAtTab ? (
                 <GlassView glassEffectStyle="regular" colorScheme={scheme} style={[styles.floatPointer, { left: tabX }]} />
               ) : null}
             </GlassContainer>
@@ -101,7 +111,7 @@ export function Screen({
               <View onLayout={measure} style={[styles.floatPanel, styles.floatSolid, panelPlace, { backgroundColor: c.card, borderColor: c.border }]}>
                 {actions}
               </View>
-              {tab !== undefined ? (
+              {pointAtTab ? (
                 <View
                   style={[
                     styles.floatPointer,

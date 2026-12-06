@@ -12,6 +12,7 @@ import { Directory, File, Paths } from 'expo-file-system';
 import { WEB_URL } from '@/config';
 
 import type { Waypoint } from './flightPlan';
+import { holdOf, legInfo, preLegOf, type PreLeg } from './legDetail';
 
 export type Leg = [
   string | null,
@@ -236,17 +237,29 @@ export type ProcPoint = Waypoint & { limit?: string; lim?: ProcLimit | null; arc
 /** Legs -> points: only legs that end at a known position, no repeats. */
 export function legsToPoints(legs: readonly Leg[] | undefined, source: string, phase: 'climb' | 'descent' = 'climb'): ProcPoint[] {
   const out: ProcPoint[] = [];
+  // Legs that end on an altitude, heading or vectors: kept with the next point for the LEGS page.
+  let pending: PreLeg[] = [];
   for (const leg of legs || []) {
     const [fix, lon, lat, pt, , , , , , , turn, , cLon, cLat] = leg;
-    if (!fix || lon === null || lat === null) continue;
+    if (!fix || lon === null || lat === null) {
+      const pre = preLegOf(leg);
+      if (pre) pending.push(pre);
+      continue;
+    }
     // Runway fixes carry the threshold elevation, not a limit to fly.
     const lim = /^RW\d/.test(fix) ? null : legLimit(leg, phase);
     const limit = limitText(lim);
+    const hold = holdOf(leg);
     const prev = out[out.length - 1];
     if (prev && prev.ident === fix) {
       if (lim && !prev.lim) (prev.lim = lim), (prev.limit = limit);
+      if (hold) prev.hold = hold;
+      if (pending.length) (prev.pre = [...(prev.pre || []), ...pending]), (pending = []);
       continue;
     }
+    const info = legInfo(leg);
+    const pre = pending;
+    pending = [];
     out.push({
       type: 'fix',
       ident: fix,
@@ -256,6 +269,9 @@ export function legsToPoints(legs: readonly Leg[] | undefined, source: string, p
       limit,
       lim,
       arc: pt === 'RF' && cLon !== null && cLat !== null ? { center: [cLon, cLat], turn: turn === 'L' ? 'L' : 'R' } : null,
+      leg: info,
+      ...(pre.length ? { pre } : {}),
+      ...(hold ? { hold } : {}),
     });
   }
   return out;
@@ -268,6 +284,9 @@ const join = (...lists: ProcPoint[][]): ProcPoint[] => {
     if (prev && prev.ident === p.ident) {
       if (p.lim && !prev.lim) (prev.lim = p.lim), (prev.limit = p.limit);
       if (p.arc) prev.arc = p.arc;
+      if (p.hold) prev.hold = p.hold;
+      if (p.leg?.role && !prev.leg?.role) prev.leg = { ...(prev.leg || p.leg), role: p.leg.role };
+      if (p.pre?.length) prev.pre = [...(prev.pre || []), ...p.pre];
       continue;
     }
     out.push({ ...p });
