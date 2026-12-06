@@ -149,7 +149,18 @@ export default function RoutePlanner({ route: plan, onChange, onClose, near, onF
             {subtitle}
           </Text>
         </View>
-        {/* New flight at the top where it is easy to reach; it asks first, since it clears the route. */}
+        <Pressable onPress={onClose} hitSlop={12} accessibilityRole="button" accessibilityLabel="Close flight plan">
+          <Text style={styles.close}>Done</Text>
+        </Pressable>
+      </View>
+      <View style={styles.headActions}>
+        {/* Route actions at the top where they are easy to reach. New flight asks first. */}
+        <Pressable onPress={() => onChange(reverseRoute(planRef.current))} disabled={wps.length < 2} hitSlop={8} style={({ pressed }) => [styles.headBtn, pressed && { opacity: 0.6 }, wps.length < 2 && { opacity: 0.35 }]} accessibilityRole="button" accessibilityLabel="Reverse the route">
+          <Text style={styles.headBtnText}>⇄ Reverse</Text>
+        </Pressable>
+        <Pressable onPress={() => focus(wps)} disabled={wps.length < 2} hitSlop={8} style={({ pressed }) => [styles.headBtn, pressed && { opacity: 0.6 }, wps.length < 2 && { opacity: 0.35 }]} accessibilityRole="button" accessibilityLabel="Zoom the map to the route">
+          <Text style={styles.headBtnText}>Zoom</Text>
+        </Pressable>
         <Pressable
           onPress={() =>
             Alert.alert('Start a new flight?', 'Clears the route, FOB and load. The aircraft and its numbers stay. Save this flight first to keep it.', [
@@ -164,9 +175,6 @@ export default function RoutePlanner({ route: plan, onChange, onClose, near, onF
           accessibilityLabel="New flight"
         >
           <Text style={styles.newText}>New flight</Text>
-        </Pressable>
-        <Pressable onPress={onClose} hitSlop={12} accessibilityRole="button" accessibilityLabel="Close flight plan">
-          <Text style={styles.close}>Done</Text>
         </Pressable>
       </View>
       {/* All tabs always in view: they wrap onto a second line when the panel is narrow. */}
@@ -235,7 +243,6 @@ function PlanTab({
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [parsed, setParsed] = useState<{ text: string; tokens: RouteToken[] } | null>(null);
-  const [addAt, setAddAt] = useState<'end' | 'before'>('end');
   // Follow edits made elsewhere (map taps, reorder, another flight) but not while typing.
   useEffect(() => {
     if (!editing) setDraft(plan.route);
@@ -258,8 +265,9 @@ function PlanTab({
     }
   };
 
+  // Points added here go before the destination: the destination is changed only under From / To.
   const addPoint = (wp: Waypoint) => {
-    const next = wps.length >= 2 && addAt === 'before' ? insertWaypoint(plan, wps.length - 1, wp) : withWaypoints(plan, [...wps, wp]);
+    const next = wps.length >= 2 ? insertWaypoint(plan, wps.length - 1, wp) : withWaypoints(plan, [...wps, wp]);
     onChange(next);
     focus(next.waypoints);
   };
@@ -305,15 +313,6 @@ function PlanTab({
           ) : null}
           <SearchBox index={index} near={near} airportsOnly placeholder={first ? 'Change departure' : 'Departure airport'} onPick={setFrom} />
         </View>
-        <Pressable
-          onPress={() => onChange(reverseRoute(plan))}
-          disabled={!first || !last}
-          style={({ pressed }) => [styles.swap, (!first || !last) && { opacity: 0.35 }, pressed && { opacity: 0.6 }]}
-          accessibilityRole="button"
-          accessibilityLabel="Swap From and To"
-        >
-          <Text style={styles.swapText}>⇄</Text>
-        </Pressable>
         <View style={styles.end}>
           <Text style={styles.endLabel}>To</Text>
           {last ? (
@@ -372,47 +371,36 @@ function PlanTab({
           ))}
       </View>
 
-      <RecommendedCard plan={plan} onChange={onChange} />
       <ProcedurePicker plan={plan} onChange={onChange} />
 
-      <SectionTitle>Waypoints ({wps.length})</SectionTitle>
+      {/* The points between departure and destination. From and To are set only above. */}
+      <SectionTitle>{`Points in between (${Math.max(0, wps.length - 2)})`}</SectionTitle>
       <View style={cardStyle}>
-        {wps.length === 0 ? <Text style={styles.emptyRow}>No route yet. Type one above, add points below, or tap the map.</Text> : null}
-        {wps.map((w, i) => (
-          <View key={`${i}-${w.ident}`} style={[styles.wpRow, i === 0 && { borderTopWidth: 0 }]}>
-            <Text style={styles.wpIndex}>{i === 0 ? 'DEP' : i === wps.length - 1 ? 'DEST' : i}</Text>
-            <View style={styles.flex}>
-              <Text style={styles.wpIdent}>{w.ident || '·'}</Text>
-              <Text style={styles.wpSub} numberOfLines={1}>
-                {[w.proc ? (w.proc === '@APP' ? 'Approach' : w.name) : typeLabel(w), w.limit || null, w.proc ? null : w.name || `${Math.abs(w.lat).toFixed(3)}${w.lat >= 0 ? 'N' : 'S'} ${Math.abs(w.lon).toFixed(3)}${w.lon >= 0 ? 'E' : 'W'}`].filter(Boolean).join(' · ')}
-              </Text>
+        {wps.length < 2 ? <Text style={styles.emptyRow}>Set From and To above, then type a route, pick a SID / STAR, add points below, or tap the map.</Text> : null}
+        {wps.length >= 2 && wps.length === 2 ? <Text style={styles.emptyRow}>Direct. Add points below or type a route above.</Text> : null}
+        {wps.slice(1, -1).map((w, k) => {
+          const i = k + 1;
+          return (
+            <View key={`${i}-${w.ident}`} style={[styles.wpRow, k === 0 && { borderTopWidth: 0 }]}>
+              <Text style={styles.wpIndex}>{i}</Text>
+              <View style={styles.flex}>
+                <Text style={styles.wpIdent}>{w.ident || '·'}</Text>
+                <Text style={styles.wpSub} numberOfLines={1}>
+                  {[w.proc ? (w.proc === '@APP' ? 'Approach' : w.name) : typeLabel(w), w.limit || null, w.proc ? null : w.name || `${Math.abs(w.lat).toFixed(3)}${w.lat >= 0 ? 'N' : 'S'} ${Math.abs(w.lon).toFixed(3)}${w.lon >= 0 ? 'E' : 'W'}`].filter(Boolean).join(' · ')}
+                </Text>
+              </View>
+              <IconButton label="▲" a11y={`Move ${w.ident} up`} disabled={i <= 1} onPress={() => onChange(moveWaypoint(plan, i, -1))} />
+              <IconButton label="▼" a11y={`Move ${w.ident} down`} disabled={i >= wps.length - 2} onPress={() => onChange(moveWaypoint(plan, i, 1))} />
+              <IconButton label="✕" a11y={`Remove ${w.ident}`} onPress={() => onChange(removeWaypoint(plan, i))} />
             </View>
-            <IconButton label="▲" a11y={`Move ${w.ident} up`} disabled={i === 0} onPress={() => onChange(moveWaypoint(plan, i, -1))} />
-            <IconButton label="▼" a11y={`Move ${w.ident} down`} disabled={i === wps.length - 1} onPress={() => onChange(moveWaypoint(plan, i, 1))} />
-            <IconButton label="✕" a11y={`Remove ${w.ident}`} onPress={() => onChange(removeWaypoint(plan, i))} />
-          </View>
-        ))}
+          );
+        })}
         <View style={styles.addBox}>
-          <SearchBox index={index} near={near} placeholder="Add airport, navaid or fix" onPick={addPoint} />
-          {wps.length >= 2 ? (
-            <View style={styles.addAt}>
-              <Text style={styles.hintInline}>Add</Text>
-              <Segmented<'end' | 'before'>
-                value={addAt}
-                options={[
-                  ['end', 'At the end'],
-                  ['before', 'Before destination'],
-                ]}
-                onChange={setAddAt}
-              />
-            </View>
-          ) : null}
+          {wps.length >= 2 ? <SearchBox index={index} near={near} placeholder="Add a navaid, fix or airport before the destination" onPick={addPoint} /> : null}
         </View>
       </View>
-      <View style={styles.buttons}>
-        <Button label="Reverse" onPress={() => onChange(reverseRoute(plan))} disabled={wps.length < 2} />
-        <Button label="Zoom to route" onPress={() => focus(wps)} disabled={wps.length < 2} />
-      </View>
+
+      <RecommendedCard plan={plan} onChange={onChange} />
 
       <SectionTitle>Aircraft and altitude</SectionTitle>
       <View style={cardStyle}>
@@ -777,12 +765,15 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 4 },
     elevation: 6,
   },
-  header: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingTop: 12, paddingBottom: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: COLORS.rule },
+  header: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingTop: 12, paddingBottom: 8 },
   headerText: { flex: 1 },
   title: { fontSize: 22, fontWeight: '800', color: COLORS.ink },
   sub: { fontSize: 13, color: COLORS.route, fontWeight: '600', marginTop: 1 },
   close: { fontSize: 16, fontWeight: '600', color: COLORS.blue },
   navStyle: { marginHorizontal: 12, marginTop: 10, alignSelf: 'flex-start' },
+  headActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 16, paddingBottom: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: COLORS.rule },
+  headBtn: { paddingHorizontal: 10, paddingVertical: 7, borderRadius: 8, borderWidth: StyleSheet.hairlineWidth, borderColor: COLORS.rule, backgroundColor: '#fff' },
+  headBtnText: { fontSize: 15, fontWeight: '600', color: COLORS.ink },
   newBtn: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: 8, borderWidth: StyleSheet.hairlineWidth, borderColor: '#f0a99f', backgroundColor: '#fdf1ef' },
   newText: { fontSize: 15, fontWeight: '600', color: COLORS.red },
   tabsScroll: { flexGrow: 0, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: COLORS.rule },

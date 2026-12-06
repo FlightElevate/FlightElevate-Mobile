@@ -49,6 +49,7 @@ const planKey = (p: FlightPlanState) => [p.waypoints[0]?.ident, p.waypoints.at(-
 const middleOf = (route: string) => route.split(/\s+/).filter(Boolean).slice(1, -1).join(' ');
 
 export default memo(function RecommendedCard({ plan, onChange }: Props) {
+  const [open, setOpen] = useState(false);
   const first = plan.waypoints[0];
   const last = plan.waypoints.length > 1 ? plan.waypoints[plan.waypoints.length - 1] : null;
   const [state, setState] = useState<State>({ phase: 'idle' });
@@ -174,7 +175,11 @@ export default memo(function RecommendedCard({ plan, onChange }: Props) {
 
   return (
     <View>
-      <SectionTitle>FlightElevate recommended</SectionTitle>
+      {/* Folded by default: suggestions are secondary to the route the pilot sets. */}
+      <Pressable onPress={() => setOpen((o) => !o)} accessibilityRole="button" accessibilityState={{ expanded: open }} hitSlop={6}>
+        <SectionTitle>{`FlightElevate recommended ${open ? '▾' : '▸'}`}</SectionTitle>
+      </Pressable>
+      {open ? (
       <View style={cardStyle}>
         {state.phase === 'idle' || state.phase === 'error' || stale ? (
           <View style={s.intro}>
@@ -215,6 +220,7 @@ export default memo(function RecommendedCard({ plan, onChange }: Props) {
           Suggestions to review, not a clearance: ATC assigns the route and altitude. Altitudes for the direction of flight (91.179); terrain, MEAs, airspace, weather and NOTAMs are not checked here.
         </Text>
       </View>
+      ) : null}
     </View>
   );
 });
