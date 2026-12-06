@@ -49,7 +49,7 @@ export type PlannerWb = {
   calculating: boolean;
 };
 
-const profileKey = (id: number) => `fe_wb_profile_${id}`;
+const profileKey = (base: string) => `fe_wb_profile_${base.replace(/\W+/g, '_')}`;
 const orgQuery = (org: number | null) => (org ? `?organization_id=${encodeURIComponent(org)}` : '');
 
 /**
@@ -59,8 +59,12 @@ const orgQuery = (org: number | null) => (org ? `?organization_id=${encodeURICom
  *   fuelGal  { fob, taxi, trip } from the plan's fuel
  */
 export function usePlannerWb(ref: AircraftRef | null | undefined, load: WbLoad | undefined, fuelGal: FuelGal): PlannerWb {
-  const aircraftId = ref?.kind === 'school' ? ref.id : null;
-  const org = ref?.organizationId ?? null;
+  // A school aircraft's profile belongs to the school; a pilot's own aircraft has its own
+  // (/pilot-aircraft/{id}/weight-balance, set up on the website under My aircraft).
+  const kind = ref?.kind ?? null;
+  const aircraftId = kind === 'school' || kind === 'personal' ? ref!.id : null;
+  const org = kind === 'school' ? (ref?.organizationId ?? null) : null;
+  const base = kind === 'personal' ? `/pilot-aircraft/${aircraftId}/weight-balance` : `/weight-balance/aircraft/${aircraftId}`;
   const [profile, setProfile] = useState<{ status: PlannerWb['status']; revision?: WbRevision; cached?: boolean; error?: string }>({ status: 'none' });
   const [calc, setCalc] = useState<{ result: WbResult | null; error: string; calculating: boolean }>({ result: null, error: '', calculating: false });
   const requestNo = useRef(0);
@@ -73,26 +77,27 @@ export function usePlannerWb(ref: AircraftRef | null | undefined, load: WbLoad |
     let live = true;
     setProfile({ status: 'loading' });
     (async () => {
-      const saved = await readJson<WbRevision | null>(profileKey(aircraftId), null);
+      const saved = await readJson<WbRevision | null>(profileKey(base), null);
       if (live && saved) setProfile({ status: 'ready', revision: saved, cached: true });
       try {
-        const { data } = await api<{ active: WbRevision | null }>(`/weight-balance/aircraft/${aircraftId}/profile${orgQuery(org)}`);
+        const { data } = await api<{ active: WbRevision | null }>(`${base}${kind === 'personal' ? '' : '/profile'}${orgQuery(org)}`);
         if (!live) return;
         if (data?.active) {
-          await writeJson(profileKey(aircraftId), data.active);
+          await writeJson(profileKey(base), data.active);
           setProfile({ status: 'ready', revision: data.active, cached: false });
         } else {
-          await writeJson(profileKey(aircraftId), null);
-          setProfile({ status: 'noProfile' });
+          await writeJson(profileKey(base), null);
+          // A pilot's own aircraft without a profile simply plans with the typed weights.
+          setProfile({ status: kind === 'personal' ? 'none' : 'noProfile' });
         }
       } catch (e) {
-        if (live && !saved) setProfile({ status: 'error', error: errorText(e) });
+        if (live && !saved) setProfile(kind === 'personal' ? { status: 'none' } : { status: 'error', error: errorText(e) });
       }
     })();
     return () => {
       live = false;
     };
-  }, [aircraftId, org]);
+  }, [aircraftId, org, base, kind]);
 
   const revision = profile.status === 'ready' ? profile.revision : undefined;
   const body = useMemo(() => (revision ? wbBody(revision, load, fuelGal) : null), [revision, load, fuelGal]);
@@ -107,14 +112,14 @@ export function usePlannerWb(ref: AircraftRef | null | undefined, load: WbLoad |
     const timer = setTimeout(async () => {
       setCalc((c) => ({ ...c, calculating: true }));
       try {
-        const { data } = await api<{ result: WbResult }>(`/weight-balance/aircraft/${aircraftId}/preview${orgQuery(org)}`, { method: 'POST', body: JSON.parse(bodyKey) });
+        const { data } = await api<{ result: WbResult }>(`${base}/preview${orgQuery(org)}`, { method: 'POST', body: JSON.parse(bodyKey) });
         if (no === requestNo.current) setCalc({ result: data?.result ?? null, error: '', calculating: false });
       } catch (e) {
         if (no === requestNo.current) setCalc({ result: null, error: errorText(e), calculating: false });
       }
     }, 450);
     return () => clearTimeout(timer);
-  }, [revision, bodyKey, aircraftId, org]);
+  }, [revision, bodyKey, aircraftId, org, base]);
 
   return { status: profile.status, revision, cached: profile.cached, body, ...calc, error: calc.error || profile.error || '' };
 }

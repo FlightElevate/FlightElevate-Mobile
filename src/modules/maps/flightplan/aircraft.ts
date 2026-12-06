@@ -14,7 +14,16 @@
 export const LITRES_PER_GAL = 3.785411784;
 
 export type AircraftRef = { kind: 'school' | 'personal'; id: number; registration: string; label: string; organizationId: number | null };
-export type AircraftPick = AircraftRef & { status?: string; tas?: number | null; fuelBurnGph?: number | null; capacityGal?: number | null };
+export type PilotPerf = {
+  climb_tas?: number | null;
+  climb_fpm?: number | null;
+  climb_gph?: number | null;
+  descent_tas?: number | null;
+  descent_fpm?: number | null;
+  descent_gph?: number | null;
+  cruise_table?: { alt_ft: number; tas: number; gph?: number | null }[];
+};
+export type AircraftPick = AircraftRef & { status?: string; tas?: number | null; fuelBurnGph?: number | null; capacityGal?: number | null; performance?: PilotPerf | null; hasWeightBalance?: boolean };
 export type WbLoad = { envelopeKey?: string; stations?: Record<string, string | number | null>; labels?: Record<string, string> };
 
 /** The parts of a weight and balance profile revision the planner reads. */
@@ -50,7 +59,7 @@ export function schoolPick(ac: { id: number; name?: string | null; model?: strin
 }
 
 /** The pilot's own aircraft from GET /pilot-aircraft -> a pick. */
-export function personalPick(pa: { id: number; registration?: string | null; make?: string | null; model?: string | null; cruise_speed_kts?: number | null; fuel_burn_gph?: number | null; fuel_capacity_gal?: number | null }): AircraftPick {
+export function personalPick(pa: { id: number; registration?: string | null; make?: string | null; model?: string | null; cruise_speed_kts?: number | null; fuel_burn_gph?: number | null; fuel_capacity_gal?: number | null; performance?: PilotPerf | null; has_weight_balance?: boolean }): AircraftPick {
   const registration = text(pa?.registration).toUpperCase();
   return {
     kind: 'personal',
@@ -61,7 +70,36 @@ export function personalPick(pa: { id: number; registration?: string | null; mak
     tas: pos(pa?.cruise_speed_kts),
     fuelBurnGph: pos(pa?.fuel_burn_gph),
     capacityGal: pos(pa?.fuel_capacity_gal),
+    performance: pa?.performance || null,
+    hasWeightBalance: Boolean(pa?.has_weight_balance),
   };
+}
+
+/**
+ * The pilot's saved performance (My aircraft) as the plan's aircraft fields (profile.ts): climb /
+ * descent speed, rate and fuel flow, and the POH cruise table. Only the numbers that are set.
+ */
+export function performanceFields(perf: PilotPerf | null | undefined): Record<string, unknown> {
+  if (!perf) return {};
+  const out: Record<string, unknown> = {};
+  const map: [keyof PilotPerf, string][] = [
+    ['climb_tas', 'climbTas'],
+    ['climb_fpm', 'climbFpm'],
+    ['climb_gph', 'climbGph'],
+    ['descent_tas', 'descentTas'],
+    ['descent_fpm', 'descentFpm'],
+    ['descent_gph', 'descentGph'],
+  ];
+  for (const [k, field] of map) {
+    const v = pos(perf[k]);
+    if (v) out[field] = v;
+  }
+  const rows = (perf.cruise_table || [])
+    .filter((r) => pos(r?.tas) && Number.isFinite(Number(r?.alt_ft)))
+    .map((r) => ({ altFt: Number(r.alt_ft), tas: Number(r.tas), gph: pos(r.gph) }))
+    .sort((a, b) => a.altFt - b.altFt);
+  if (rows.length) out.cruiseTable = rows;
+  return out;
 }
 
 export const pickKey = (p: { kind: string; id: number } | null | undefined): string => (p ? `${p.kind}:${p.id}` : '');
@@ -86,6 +124,7 @@ export function aircraftPatch<P extends PlanLike>(plan: P, pick: AircraftPick | 
       if (pick.tas) aircraft.tas = pick.tas;
       if (pick.fuelBurnGph) aircraft.fuelBurnGph = pick.fuelBurnGph;
       if (pick.capacityGal) fuel.capacityGal = pick.capacityGal;
+      Object.assign(aircraft, performanceFields(pick.performance));
     }
     if (pick.kind === 'school') fuel.operation = 'school';
   }

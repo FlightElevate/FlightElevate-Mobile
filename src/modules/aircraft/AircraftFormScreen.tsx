@@ -7,7 +7,7 @@ import { readJson } from '@/modules/core/storage';
 import { Body, Button, ErrorText, Field, Heading, Row, Screen, SelectField } from '@/modules/ui';
 
 import { createAircraft, deleteAircraft, updateAircraft } from './api';
-import { CATEGORY_OPTIONS, classFor, classOptions, type PilotAircraft } from './types';
+import { CATEGORY_OPTIONS, classFor, classOptions, type PilotAircraft, type PilotPerformance } from './types';
 
 const num = (v: string): number | null => {
   const n = parseFloat(v.replace(',', '.'));
@@ -15,6 +15,15 @@ const num = (v: string): number | null => {
 };
 
 /** Add or edit one of the pilot's own aircraft. No meters: flight time goes in the logbook. */
+const PERF: [keyof PilotPerformance & string, string][] = [
+  ['climb_tas', 'Climb TAS (kts)'],
+  ['climb_fpm', 'Climb (fpm)'],
+  ['climb_gph', 'Climb burn (gph)'],
+  ['descent_tas', 'Descent TAS (kts)'],
+  ['descent_fpm', 'Descent (fpm)'],
+  ['descent_gph', 'Descent burn (gph)'],
+];
+
 export default function AircraftFormScreen() {
   const router = useRouter();
   const navigation = useNavigation();
@@ -33,6 +42,10 @@ export default function AircraftFormScreen() {
   const [cruise, setCruise] = useState('');
   const [burn, setBurn] = useState('');
   const [fuel, setFuel] = useState('');
+  // Climb / descent and the POH cruise table, as typed (strings).
+  const [perf, setPerf] = useState<Record<string, string>>({});
+  const [table, setTable] = useState<{ alt: string; tas: string; gph: string }[]>([]);
+  const [hasWb, setHasWb] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -55,6 +68,10 @@ export default function AircraftFormScreen() {
       setCruise(a.cruise_speed_kts != null ? String(a.cruise_speed_kts) : '');
       setBurn(a.fuel_burn_gph != null ? String(a.fuel_burn_gph) : '');
       setFuel(a.fuel_capacity_gal != null ? String(a.fuel_capacity_gal) : '');
+      const p: PilotPerformance = a.performance || {};
+      setPerf(Object.fromEntries(PERF.map(([k]) => [k, p[k] != null ? String(p[k]) : ''])));
+      setTable((p.cruise_table || []).map((r) => ({ alt: String(r.alt_ft), tas: String(r.tas), gph: r.gph != null ? String(r.gph) : '' })));
+      setHasWb(Boolean(a.has_weight_balance));
     })();
   }, [editingId, navigation]);
 
@@ -78,6 +95,12 @@ export default function AircraftFormScreen() {
       cruise_speed_kts: cruise ? Math.round(num(cruise) ?? 0) || null : null,
       fuel_burn_gph: burn ? num(burn) : null,
       fuel_capacity_gal: fuel ? num(fuel) : null,
+      performance: {
+        ...Object.fromEntries(PERF.map(([k]) => [k, perf[k] ? num(perf[k]) : null])),
+        cruise_table: table
+          .filter((r) => num(r.alt) != null && num(r.tas) != null)
+          .map((r) => ({ alt_ft: num(r.alt) as number, tas: num(r.tas) as number, gph: r.gph ? num(r.gph) : null })),
+      } as PilotPerformance,
     };
     try {
       if (editingId) await updateAircraft(editingId, body);
@@ -161,6 +184,39 @@ export default function AircraftFormScreen() {
         <Field label="Burn (gph)" value={burn} onChangeText={setBurn} keyboardType="decimal-pad" />
         <Field label="Fuel (gal)" value={fuel} onChangeText={setFuel} keyboardType="decimal-pad" />
       </Row>
+
+      <Heading>Climb and descent (optional)</Heading>
+      <Row>
+        {PERF.slice(0, 3).map(([k, label]) => (
+          <Field key={k} label={label} value={perf[k] ?? ''} onChangeText={(v) => setPerf((p) => ({ ...p, [k]: v }))} keyboardType="decimal-pad" />
+        ))}
+      </Row>
+      <Row>
+        {PERF.slice(3).map(([k, label]) => (
+          <Field key={k} label={label} value={perf[k] ?? ''} onChangeText={(v) => setPerf((p) => ({ ...p, [k]: v }))} keyboardType="decimal-pad" />
+        ))}
+      </Row>
+
+      <Heading>Cruise by altitude (POH, optional)</Heading>
+      {table.map((r, i) => (
+        <Row key={i}>
+          <Field label="Altitude (ft)" value={r.alt} onChangeText={(v) => setTable((t) => t.map((x, k) => (k === i ? { ...x, alt: v } : x)))} keyboardType="number-pad" />
+          <Field label="TAS (kts)" value={r.tas} onChangeText={(v) => setTable((t) => t.map((x, k) => (k === i ? { ...x, tas: v } : x)))} keyboardType="decimal-pad" />
+          <Field label="Burn (gph)" value={r.gph} onChangeText={(v) => setTable((t) => t.map((x, k) => (k === i ? { ...x, gph: v } : x)))} keyboardType="decimal-pad" />
+          <Button title="Remove" variant="secondary" onPress={() => setTable((t) => t.filter((_, k) => k !== i))} />
+        </Row>
+      ))}
+      <Button title="Add a cruise row" variant="secondary" onPress={() => setTable((t) => [...t, { alt: '', tas: '', gph: '' }])} />
+      <Body>The flight planner loads these when you pick this aircraft. Empty boxes use its defaults.</Body>
+
+      <Heading>Weight and balance</Heading>
+      <Body>
+        {editingId
+          ? hasWb
+            ? 'Published. The flight planner works out weight and CG from it when you pick this aircraft.'
+            : 'Not set up yet. Add the stations, envelope and W&B report under My aircraft on the FlightElevate website.'
+          : 'Add the aircraft first. Its weight and balance is set up under My aircraft on the website.'}
+      </Body>
 
       <ErrorText>{error}</ErrorText>
     </Screen>

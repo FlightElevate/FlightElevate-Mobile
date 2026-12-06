@@ -56,10 +56,24 @@ export type PilotAircraft = {
   cruise_speed_kts: number | null;
   fuel_burn_gph: number | null;
   fuel_capacity_gal: number | null;
+  /** Flight planner performance: climb / descent and the POH cruise table. */
+  performance?: PilotPerformance | null;
+  /** A published weight and balance profile (set up on the website, My aircraft). */
+  has_weight_balance?: boolean;
   notes: string | null;
 };
 
-export type PilotAircraftInput = Omit<PilotAircraft, 'id' | 'source'>;
+export type PilotPerformance = {
+  climb_tas?: number | null;
+  climb_fpm?: number | null;
+  climb_gph?: number | null;
+  descent_tas?: number | null;
+  descent_fpm?: number | null;
+  descent_gph?: number | null;
+  cruise_table?: { alt_ft: number; tas: number; gph?: number | null }[];
+};
+
+export type PilotAircraftInput = Omit<PilotAircraft, 'id' | 'source' | 'has_weight_balance'>;
 
 /** A school (operator) aircraft, read-only in the app. Available while the pilot is in that school. */
 export type SchoolAircraft = {
