@@ -128,6 +128,22 @@ export const KIND_WEIGHT: Record<string, number> = { L: 6, M: 4, S: 0, W: -2 };
 // Best matches first: exact code, code prefix, name starts with, name contains.
 // Ties go to bigger airports, then to the closest one to `near` ([lon, lat]).
 // `kinds` limits to some airport kinds, e.g. ["L", "M"].
+/**
+ * Airports renamed with a new code: pilots still type the old code and name, so they find them.
+ * KDJT was Palm Beach International (KPBI / PBI) until 2025.
+ */
+const ALIASES: Record<string, { codes: string[]; names: string[] }> = {
+  KDJT: { codes: ['KPBI', 'PBI'], names: ['PALM BEACH INTERNATIONAL', 'PB'] },
+};
+
+/** First letters of the words of a name: "PALM BEACH INTERNATIONAL AIRPORT" -> "PBIA". */
+const initials = (name: string): string =>
+  name
+    .split(/[\s\-/]+/)
+    .filter(Boolean)
+    .map((w) => w[0])
+    .join('');
+
 export function searchAirports(index: readonly IndexedAirport[] | null | undefined, query: string | null | undefined, { limit = 30, near = null, kinds = null }: SearchOptions = {}): AirportHit[] {
   const q = String(query || '').trim().toUpperCase();
   if (!q || !index?.length) return [];
@@ -138,10 +154,14 @@ export function searchAirports(index: readonly IndexedAirport[] | null | undefin
     let score = 0;
     // US fields are often typed without the K: IMM for KIMM.
     const noK = a.id.length === 4 && a.id[0] === 'K' ? a.id.slice(1) : null;
-    if (a.id === q || a.iataUp === q) score = 100;
+    const alias = ALIASES[a.id];
+    if (a.id === q || a.iataUp === q || alias?.codes.includes(q)) score = 100;
+    else if (alias && (alias.codes.some((c) => c.startsWith(q)) || alias.names.some((n) => n.startsWith(q)))) score = 80;
     else if (noK === q) score = 100;
-    else if (a.id.startsWith(q) || a.iataUp.startsWith(q)) score = 80;
+    else if (a.id.startsWith(q) || a.iataUp.startsWith(q) || (noK !== null && noK.startsWith(q))) score = 80;
     else if (words.every((w) => a.nm.startsWith(w) || a.nm.includes(` ${w}`))) score = 60;
+    // Initials of the name: "PB" for Palm Beach, "FLL" style shorthand for longer names.
+    else if (q.length >= 2 && words.length === 1 && initials(a.nm).startsWith(q)) score = 50;
     else if (a.nm.includes(q)) score = 40;
     if (!score) continue;
     hits.push({ ...a, score, weight: KIND_WEIGHT[a.kind] ?? 0, dist: near ? distanceNm(near[0], near[1], a.lon, a.lat) : null });

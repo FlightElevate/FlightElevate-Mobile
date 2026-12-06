@@ -3,12 +3,13 @@ import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, 
 
 import { loadAirportIndex } from '../aviation/airportSearch';
 import { nmText, timeText } from '../aviation/navMath';
-import { moveWaypoint, removeWaypoint, routeWordsOf, withParsedRoute, type FlightPlanState, type Waypoint } from './flightPlan';
+import { insertWaypoint, moveWaypoint, removeWaypoint, routeWordsOf, withFrom, withParsedRoute, withTo, type FlightPlanState, type Waypoint } from './flightPlan';
 import { badLegsFrom, setBadLegs, setPreview } from './hints';
 import { nearestLeg } from './mapEdit';
 import { loadNavData } from './navData';
 import type { PlanModel } from './planModel';
 import { parseRouteSafe } from './routeParser';
+import { useSuggestions, type Suggestion } from './useSuggestions';
 
 export type DrawerTab = 'profile' | 'navlog' | null;
 
@@ -35,8 +36,10 @@ const clock = (msFromNow: number) => {
 };
 
 /**
- * The route along the top of the map (landscape iPad): one chip per waypoint, a box to type more
- * (idents, airways, DCT), and distance / time / arrival / fuel / wind for the whole flight.
+ * The route along the top of the map, like the website's top bar: From -> To (type a code from two
+ * letters or the airport's name and pick it from the list), the points in between as chips, a box
+ * to add more (the same list for airports, navaids and fixes; idents, airways and DCT can still be
+ * typed), and distance / time / arrival / fuel / wind for the whole flight.
  * Tap a chip to pick it (map taps then insert after it) and move or remove it.
  */
 export default memo(function RouteStrip({ plan, model, onChange, selected, onSelect, drawer, onDrawer, onEdit, onZoom, onClose, near }: Props) {
@@ -46,6 +49,14 @@ export default memo(function RouteStrip({ plan, model, onChange, selected, onSel
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState('');
+  // Which box is being typed in, and what is typed in From / To.
+  const [field, setField] = useState<'from' | 'to' | 'add' | null>(null);
+  const [endText, setEndText] = useState('');
+  const first = wps[0] ?? null;
+  const last = wps.length > 1 ? wps[wps.length - 1] : null;
+  const anchor = field === 'to' ? first : field === 'add' ? (selected != null ? wps[selected] : (last ?? first)) : null;
+  const suggestNear: [number, number] | null = anchor ? [anchor.lon, anchor.lat] : (near ?? null);
+  const hits = useSuggestions(field === 'add' ? text : field ? endText : '', { airportsOnly: field === 'from' || field === 'to', near: suggestNear });
   const { result, profile } = model;
   const minutes = profile?.totals.minutes ?? result.totals.minutes;
   const fuel = profile?.totals.fuel ?? result.totals.fuel;
@@ -120,6 +131,58 @@ export default memo(function RouteStrip({ plan, model, onChange, selected, onSel
     }
   };
 
+  // A point picked from the list.
+  const pick = (h: Suggestion) => {
+    if (field === 'from') onChange(withFrom(plan, h.wp));
+    else if (field === 'to') onChange(withTo(plan, h.wp));
+    else if (field === 'add') {
+      const at = insertAt(h.wp);
+      onChange(insertWaypoint(plan, at, h.wp));
+      setText('');
+      setPreview(null);
+      if (selected != null) onSelect(selected + 1);
+    }
+    setEndText('');
+    setField(null);
+  };
+
+  const endBox = (which: 'from' | 'to', wp: Waypoint | null) => {
+    const typing = field === which;
+    const disabled = which === 'to' && !first;
+    if (!typing && wp) {
+      return (
+        <Pressable onPress={() => (setField(which), setEndText(''))} style={styles.end} accessibilityRole="button" accessibilityLabel={`${which === 'from' ? 'From' : 'To'} ${wp.ident}. Tap to change`}>
+          <Text style={styles.endIdent}>{wp.ident}</Text>
+          <Text style={styles.endName} numberOfLines={1}>
+            {wp.name}
+          </Text>
+        </Pressable>
+      );
+    }
+    return (
+      <View style={[styles.end, styles.endEdit, disabled && { opacity: 0.45 }]}>
+        <TextInput
+          value={typing ? endText : ''}
+          onChangeText={(t) => (setField(which), setEndText(t))}
+          onFocus={() => setField(which)}
+          onBlur={() => setTimeout(() => setField((f) => (f === which ? null : f)), 200)}
+          autoFocus={typing}
+          editable={!disabled}
+          placeholder={which === 'from' ? 'From' : 'To'}
+          placeholderTextColor="#8a94a3"
+          autoCapitalize="characters"
+          autoCorrect={false}
+          spellCheck={false}
+          autoComplete="off"
+          textContentType="none"
+          contextMenuHidden
+          style={styles.endInput}
+          accessibilityLabel={which === 'from' ? 'From airport: code or name' : 'To airport: code or name'}
+        />
+      </View>
+    );
+  };
+
   const stat = (label: string, value: string, color?: string) => (
     <View style={styles.stat} key={label}>
       <Text style={styles.statLabel}>{label}</Text>
@@ -140,17 +203,21 @@ export default memo(function RouteStrip({ plan, model, onChange, selected, onSel
     <View style={styles.bar}>
       <View style={styles.routeRow}>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips} keyboardShouldPersistTaps="handled">
+          {endBox('from', first)}
+          <Text style={styles.arrow}>→</Text>
+          {endBox('to', last)}
           {wps.map((w, i) => {
+            // From and To are the boxes above; the chips are the points in between.
+            if (i === 0 || (last && i === wps.length - 1)) return null;
             const on = selected === i;
-            const role = i === 0 ? 'DEP' : i === wps.length - 1 && wps.length > 1 ? 'DEST' : null;
             return (
               <Pressable
                 key={`${w.ident}-${i}`}
                 onPress={() => onSelect(on ? null : i)}
-                style={[styles.chip, role && styles.chipEnd, on && styles.chipOn]}
+                style={[styles.chip, on && styles.chipOn]}
                 accessibilityRole="button"
                 accessibilityState={{ selected: on }}
-                accessibilityLabel={`${role ?? `Waypoint ${i}`} ${w.ident}`}
+                accessibilityLabel={`Waypoint ${i} ${w.ident}`}
               >
                 <Text style={[styles.chipText, on && styles.chipTextOn]}>{w.ident}</Text>
               </Pressable>
@@ -160,12 +227,17 @@ export default memo(function RouteStrip({ plan, model, onChange, selected, onSel
             <TextInput
               value={text}
               onChangeText={(t) => setText(t.toUpperCase())}
+              onFocus={() => setField('add')}
+              onBlur={() => setTimeout(() => setField((f) => (f === 'add' ? null : f)), 200)}
               onSubmitEditing={() => void add()}
-              placeholder={selected != null ? `Add after ${wps[selected]?.ident ?? ''}` : wps.length ? 'Add waypoint or airway' : 'Departure, route, destination'}
+              editable={Boolean(first && last)}
+              placeholder={selected != null ? `Add after ${wps[selected]?.ident ?? ''}` : first && last ? 'Add waypoint or airway' : 'Set From and To first'}
               placeholderTextColor="#8a94a3"
               autoCapitalize="characters"
               autoCorrect={false}
               spellCheck={false}
+              autoComplete="off"
+              textContentType="none"
               returnKeyType="done"
               style={styles.addInput}
               accessibilityLabel="Add to route"
@@ -177,6 +249,19 @@ export default memo(function RouteStrip({ plan, model, onChange, selected, onSel
           <Text style={styles.closeText}>✕</Text>
         </Pressable>
       </View>
+
+      {field && hits.length > 0 ? (
+        <View style={styles.hits}>
+          {hits.map((h) => (
+            <Pressable key={h.key} onPress={() => pick(h)} style={({ pressed }) => [styles.hit, pressed && { backgroundColor: '#eef1f4' }]} accessibilityRole="button" accessibilityLabel={`${h.wp.ident} ${h.wp.name}`}>
+              <Text style={styles.hitCode}>{h.wp.ident}</Text>
+              <Text style={styles.hitName} numberOfLines={1}>
+                {[h.wp.type === 'airport' ? 'Airport' : h.wp.type === 'navaid' ? h.wp.kind || 'Navaid' : 'Fix', h.wp.name].filter(Boolean).join(' · ')}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
 
       {selected != null && wps[selected] ? (
         <View style={styles.pickRow}>
@@ -243,6 +328,16 @@ const styles = StyleSheet.create({
   chipOn: { backgroundColor: MAGENTA, borderColor: MAGENTA },
   chipText: { fontSize: 15, fontWeight: '700', color: '#1a1f26', letterSpacing: 0.3 },
   chipTextOn: { color: '#fff' },
+  end: { minWidth: 92, maxWidth: 190, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 9, backgroundColor: '#fbe9fb', borderWidth: 1, borderColor: '#efc6ef' },
+  endEdit: { backgroundColor: '#fff', borderColor: '#d9dee7', justifyContent: 'center' },
+  endIdent: { fontSize: 16, fontWeight: '800', color: '#1a1f26' },
+  endName: { fontSize: 11, color: '#6b7480' },
+  endInput: { minWidth: 110, fontSize: 16, fontWeight: '700', color: '#1a1f26', paddingVertical: 6 },
+  arrow: { fontSize: 18, color: '#8a94a3', alignSelf: 'center' },
+  hits: { marginTop: 6, borderRadius: 10, borderWidth: StyleSheet.hairlineWidth, borderColor: '#d9dee7', backgroundColor: '#fff', overflow: 'hidden' },
+  hit: { flexDirection: 'row', alignItems: 'baseline', gap: 10, paddingHorizontal: 12, paddingVertical: 9, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: '#eef1f4' },
+  hitCode: { fontSize: 15, fontWeight: '800', color: '#1a1f26', minWidth: 56 },
+  hitName: { flex: 1, fontSize: 13, color: '#5b6573' },
   addBox: { flexDirection: 'row', alignItems: 'center', gap: 6, minWidth: 220, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 9, borderWidth: 1, borderColor: '#d9dee7', borderStyle: 'dashed' },
   addInput: { flex: 1, fontSize: 15, color: '#1a1f26', paddingVertical: 4 },
   close: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center', borderRadius: 18, backgroundColor: '#eef1f6' },

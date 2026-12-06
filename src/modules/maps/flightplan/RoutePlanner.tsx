@@ -9,6 +9,8 @@ import {
   insertWaypoint,
   moveWaypoint,
   newFlight,
+  withFrom,
+  withTo,
   parsePlan,
   removeWaypoint,
   reverseRoute,
@@ -280,22 +282,12 @@ function PlanTab({
   const first = wps[0];
   const last = wps.length > 1 ? wps[wps.length - 1] : null;
   const setFrom = (a: Waypoint) => {
-    const rest = wps.slice();
-    if (rest[0]?.type === 'airport') {
-      rest.shift();
-      while (rest.length && rest[0].proc && rest[0].proc !== '@APP') rest.shift();
-    }
-    const next = withWaypoints({ ...plan, departureRunway: null }, [a, ...rest]);
+    const next = withFrom(plan, a);
     onChange(next);
     focus(next.waypoints);
   };
   const setTo = (a: Waypoint) => {
-    const rest = wps.slice();
-    if (rest.length > 1 && rest[rest.length - 1].type === 'airport') {
-      rest.pop();
-      while (rest.length > 1 && rest[rest.length - 1].proc) rest.pop();
-    }
-    const next = withWaypoints({ ...plan, arrivalRunway: null, approach: null }, [...rest, a]);
+    const next = withTo(plan, a);
     onChange(next);
     focus(next.waypoints);
   };

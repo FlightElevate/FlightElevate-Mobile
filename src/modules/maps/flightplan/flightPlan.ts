@@ -217,6 +217,29 @@ export function moveWaypoint(plan: FlightPlanState, index: number, delta: -1 | 1
   return withWaypoints(plan, list);
 }
 
+/**
+ * Set the departure (From): it replaces the first airport, and the SID that belonged to the old
+ * one goes with it, as does its runway.
+ */
+export function withFrom(plan: FlightPlanState, a: Waypoint): FlightPlanState {
+  const rest = plan.waypoints.slice();
+  if (rest[0]?.type === 'airport') {
+    rest.shift();
+    while (rest.length && rest[0].proc && rest[0].proc !== '@APP') rest.shift();
+  }
+  return withWaypoints({ ...plan, departureRunway: null }, [a, ...rest]);
+}
+
+/** Set the destination (To): replaces the last airport and drops its STAR, approach and runway. */
+export function withTo(plan: FlightPlanState, a: Waypoint): FlightPlanState {
+  const rest = plan.waypoints.slice();
+  if (rest.length > 1 && rest[rest.length - 1].type === 'airport') {
+    rest.pop();
+    while (rest.length > 1 && rest[rest.length - 1].proc) rest.pop();
+  }
+  return withWaypoints({ ...plan, arrivalRunway: null, approach: null }, [...rest, a]);
+}
+
 export function insertWaypoint(plan: FlightPlanState, index: number, wp: Waypoint): FlightPlanState {
   const list = [...plan.waypoints];
   list.splice(Math.min(Math.max(0, index), list.length), 0, wp);
