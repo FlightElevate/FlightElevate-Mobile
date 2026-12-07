@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { courseText, distanceNm, nmText, timeText } from '../aviation/navMath';
 import { loadAirportIndex, searchAirports, type IndexedAirport } from '../aviation/airportSearch';
@@ -8,7 +8,6 @@ import {
   computePlanSafe,
   insertWaypoint,
   moveWaypoint,
-  newFlight,
   withFrom,
   withTo,
   parsePlan,
@@ -156,27 +155,12 @@ export default function RoutePlanner({ route: plan, onChange, onClose, near, onF
         </Pressable>
       </View>
       <View style={styles.headActions}>
-        {/* Route actions at the top where they are easy to reach. New flight asks first. */}
+        {/* Route actions at the top where they are easy to reach. New flight is on the map strip. */}
         <Pressable onPress={() => onChange(reverseRoute(planRef.current))} disabled={wps.length < 2} hitSlop={8} style={({ pressed }) => [styles.headBtn, pressed && { opacity: 0.6 }, wps.length < 2 && { opacity: 0.35 }]} accessibilityRole="button" accessibilityLabel="Reverse the route">
           <Text style={styles.headBtnText}>⇄ Reverse</Text>
         </Pressable>
         <Pressable onPress={() => focus(wps)} disabled={wps.length < 2} hitSlop={8} style={({ pressed }) => [styles.headBtn, pressed && { opacity: 0.6 }, wps.length < 2 && { opacity: 0.35 }]} accessibilityRole="button" accessibilityLabel="Zoom the map to the route">
           <Text style={styles.headBtnText}>Zoom</Text>
-        </Pressable>
-        <Pressable
-          onPress={() =>
-            Alert.alert('Start a new flight?', 'Clears the route, FOB and load. The aircraft and its numbers stay. Save this flight first to keep it.', [
-              { text: 'Cancel', style: 'cancel' },
-              { text: 'New flight', style: 'destructive', onPress: () => onChange(newFlight(planRef.current)) },
-            ])
-          }
-          disabled={wps.length === 0 && !plan.route}
-          hitSlop={8}
-          style={({ pressed }) => [styles.newBtn, pressed && { opacity: 0.6 }, wps.length === 0 && !plan.route && { opacity: 0.35 }]}
-          accessibilityRole="button"
-          accessibilityLabel="New flight"
-        >
-          <Text style={styles.newText}>New flight</Text>
         </Pressable>
       </View>
       {/* All tabs always in view: they wrap onto a second line when the panel is narrow. */}
@@ -766,8 +750,6 @@ const styles = StyleSheet.create({
   headActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 16, paddingBottom: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: COLORS.rule },
   headBtn: { paddingHorizontal: 10, paddingVertical: 7, borderRadius: 8, borderWidth: StyleSheet.hairlineWidth, borderColor: COLORS.rule, backgroundColor: '#fff' },
   headBtnText: { fontSize: 15, fontWeight: '600', color: COLORS.ink },
-  newBtn: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: 8, borderWidth: StyleSheet.hairlineWidth, borderColor: '#f0a99f', backgroundColor: '#fdf1ef' },
-  newText: { fontSize: 15, fontWeight: '600', color: COLORS.red },
   tabsScroll: { flexGrow: 0, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: COLORS.rule },
   ends: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start', gap: 8, padding: 12 },
   end: { flexGrow: 1, flexBasis: 160, minWidth: 0, gap: 4 },
