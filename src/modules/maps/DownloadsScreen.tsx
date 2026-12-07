@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Alert, Platform, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 
 import { useAuth } from '@/modules/auth/AuthContext';
@@ -14,13 +14,20 @@ import {
   type DetailLevel,
   type Region,
 } from './offlineRegions';
+import { chartUrlsInBbox, loadChartsIndex } from './aviation/charts';
+import { AVG_PLATE_BYTES, cancelPlates, downloadPlates, removePlates, usePlatePacks } from './aviation/platePacks';
+type Plates = ReturnType<typeof usePlatePacks>;
 
 const LEVEL_NAMES: Record<DetailLevel, string> = { standard: 'Standard', detailed: 'Detailed' };
 
 type Downloads = ReturnType<typeof useOfflineRegions>;
 
 function confirmDelete(region: { id: string; name: string }) {
-  const remove = () => removeRegion(region.id);
+  // The region's plates go with it.
+  const remove = () => {
+    removeRegion(region.id);
+    void removePlates(region.id);
+  };
   if (Platform.OS === 'web') return remove();
   Alert.alert(`Delete ${region.name}?`, 'It is removed from this device. You can download it again any time.', [
     { text: 'Cancel', style: 'cancel' },
@@ -29,7 +36,7 @@ function confirmDelete(region: { id: string; name: string }) {
 }
 
 /** One region: status and its actions (Download per level, Update, Detailed, Delete). */
-function RegionRow({ region, downloads }: { region: Region; downloads: Downloads }) {
+function RegionRow({ region, downloads, plates, plateCount }: { region: Region; downloads: Downloads; plates: Plates; plateCount: number }) {
   const c = useColors();
   const { catalog, installed, download, outdated } = downloads;
   const saved = installed[region.id];
@@ -60,6 +67,7 @@ function RegionRow({ region, downloads }: { region: Region; downloads: Downloads
           {region.name}
         </Text>
         <Text style={[styles.status, { color: needsUpdate ? c.warning : c.muted }]}>{status}</Text>
+        <PlatesLine region={region} plates={plates} count={plateCount} />
         {active && (
           <View style={[styles.track, { backgroundColor: c.chip }]}>
             <View
@@ -105,12 +113,69 @@ function RegionRow({ region, downloads }: { region: Region; downloads: Downloads
 }
 
 /**
+ * A region's plates (FAA approach, departure and arrival charts and airport diagrams for the
+ * airports in it): an option next to the region download, saved per 28-day cycle.
+ */
+function PlatesLine({ region, plates, count }: { region: Region; plates: Plates; count: number }) {
+  const c = useColors();
+  const pack = plates.packs[region.id];
+  const job = plates.job;
+  const running = job?.id === region.id;
+  if (!count && !pack) return null;
+  const outdated = !!pack && !!plates.cycle && pack.cycle !== plates.cycle;
+
+  let text: string;
+  if (running) text = job.total ? `Plates: ${job.done} of ${job.total}…` : 'Plates: getting the list…';
+  else if (pack) text = `✓ Plates · ${pack.count} · ${formatBytes(pack.bytes)} · cycle ${pack.cycle}${outdated ? ' · new cycle out' : ''}`;
+  else text = `Plates: ${count} charts · about ${formatBytes(count * AVG_PLATE_BYTES)}`;
+
+  return (
+    <View style={styles.platesRow}>
+      <Text style={[styles.status, { color: outdated ? c.warning : c.muted, flex: 1 }]}>{text}</Text>
+      {running ? (
+        <Button title="Stop" variant="secondary" size="small" onPress={cancelPlates} />
+      ) : !pack || outdated ? (
+        <Button
+          title={pack ? 'Update plates' : 'Plates'}
+          variant="secondary"
+          size="small"
+          disabled={!!job}
+          onPress={() => void downloadPlates(region.id, region.bbox)}
+        />
+      ) : (
+        <Button title="Remove plates" variant="secondary" size="small" disabled={!!job} onPress={() => void removePlates(region.id)} />
+      )}
+    </View>
+  );
+}
+
+/** Plates per region in the current cycle (0 outside the US or before the chart list loads). */
+function usePlateCounts(regions: Region[]): Record<string, number> {
+  const [counts, setCounts] = useState<Record<string, number>>({});
+  const key = regions.map((r) => r.id).join(',');
+  useEffect(() => {
+    let live = true;
+    loadChartsIndex()
+      .then((idx) => {
+        if (!live || !idx) return;
+        setCounts(Object.fromEntries(regions.map((r) => [r.id, chartUrlsInBbox(idx, r.bbox).length])));
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  return counts;
+}
+
+/**
  * Downloads tab: sectional chart regions (and countries) to save on the device for flying without
  * signal. The map uses them automatically when there is no signal.
  */
 export default function DownloadsScreen() {
   const { user } = useAuth();
   const downloads = useOfflineRegions();
+  const plates = usePlatePacks();
   const { catalog, installed, error, loading, outdated, download } = downloads;
   const [query, setQuery] = useState('');
 
@@ -127,6 +192,7 @@ export default function DownloadsScreen() {
     ],
     [catalog, installed], // eslint-disable-line react-hooks/exhaustive-deps
   );
+  const plateCounts = usePlateCounts(rows);
   const shown = query.trim()
     ? rows.filter((r) => `${r.name} ${r.group ?? ''}`.toLowerCase().includes(query.trim().toLowerCase()))
     : rows;
@@ -163,7 +229,8 @@ export default function DownloadsScreen() {
         </Body>
         <Body muted>
           Download the sectional charts you fly in. Each includes the chart and the basemap for its area. Without signal
-          the map switches to them by itself. Keep the app open while a download runs.
+          the map switches to them by itself. Add Plates to a region to save its airport diagrams and procedures for
+          offline use (they update every 28 days). Keep the app open while a download runs.
         </Body>
         {outdated.length > 0 && (
           <View style={styles.cardAction}>
@@ -178,6 +245,7 @@ export default function DownloadsScreen() {
       </Card>
 
       {error ? <Banner>{error}</Banner> : null}
+      {plates.error ? <Banner>{plates.error}</Banner> : null}
 
       <Field
         label="Search"
@@ -202,7 +270,7 @@ export default function DownloadsScreen() {
             {shown
               .filter((r) => (r.group ?? 'Other') === group)
               .map((region) => (
-                <RegionRow key={region.id} region={region} downloads={downloads} />
+                <RegionRow key={region.id} region={region} downloads={downloads} plates={plates} plateCount={plateCounts[region.id] ?? 0} />
               ))}
           </Card>
         </View>
@@ -242,6 +310,7 @@ const styles = StyleSheet.create({
   actions: { flexDirection: 'row', gap: 8, alignItems: 'center' },
   track: { height: 6, borderRadius: 3, overflow: 'hidden', marginTop: 6 },
   fill: { height: 6, borderRadius: 3 },
+  platesRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 4 },
   cardAction: { flexDirection: 'row', justifyContent: 'flex-end', marginTop: 8 },
   deleteAll: { alignSelf: 'center', paddingVertical: 12 },
   deleteAllText: { fontSize: 15, fontWeight: '600', color: '#D93025' },

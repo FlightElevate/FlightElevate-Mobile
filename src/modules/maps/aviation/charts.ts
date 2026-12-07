@@ -137,6 +137,40 @@ export async function loadAirportCharts(ident: string): Promise<AirportCharts | 
   };
 }
 
+/** Every chart PDF (diagrams, approaches, departures, arrivals...) for airports inside [west, south, east, north]. */
+export function chartUrlsInBbox(idx: ChartsIndex, bbox: [number, number, number, number]): string[] {
+  const [w, s, e, n] = bbox;
+  const urls: string[] = [];
+  for (const apt of Object.values(idx.airports)) {
+    if (apt.lon == null || apt.lat == null || apt.lon < w || apt.lon > e || apt.lat < s || apt.lat > n) continue;
+    for (const [code, , pdf] of apt.charts) urls.push(chartUrl(idx, code, pdf));
+  }
+  return urls;
+}
+
+export type { ChartsIndex };
+
+/** Where savedChart keeps a URL's file. */
+export function chartFileFor(url: string): File {
+  const parts = url.replace(/^https?:\/\/[^/]+\//, '').split(/[?#]/)[0].split('/').filter(Boolean);
+  const name = (parts.pop() || 'chart.pdf').replace(/[^\w.-]/g, '_');
+  const folderName = parts.join('_').replace(/[^\w.-]/g, '_') || 'misc';
+  return new File(new Directory(chartsDir(), folderName), name);
+}
+
+/** Saved d-TPP folders from older cycles (charts/d-tpp_2611 ...): removed once a newer cycle is saved. */
+export function removeOldCycles(cycle: string) {
+  try {
+    const dir = chartsDir();
+    if (!dir.exists) return;
+    for (const item of dir.list()) {
+      if (item instanceof Directory && /^d-tpp_\d+$/.test(item.name) && item.name !== `d-tpp_${cycle}`) item.delete();
+    }
+  } catch {
+    // Not critical: tried again after the next download.
+  }
+}
+
 /**
  * The saved copy of a chart or Chart Supplement PDF, downloading it the first time.
  * Files are kept per cycle/edition folder (from the URL), so a new cycle never shows an old chart.
@@ -144,11 +178,9 @@ export async function loadAirportCharts(ident: string): Promise<AirportCharts | 
  */
 export async function savedChart(url: string): Promise<string> {
   // https://aeronav.faa.gov/d-tpp/2612/00203IL5L.PDF -> charts/d-tpp_2612/00203IL5L.PDF
-  const parts = url.replace(/^https?:\/\/[^/]+\//, '').split(/[?#]/)[0].split('/').filter(Boolean);
-  const name = (parts.pop() || 'chart.pdf').replace(/[^\w.-]/g, '_');
-  const folderName = parts.join('_').replace(/[^\w.-]/g, '_') || 'misc';
-  const folder = new Directory(chartsDir(), folderName);
-  const file = new File(folder, name);
+  const file = chartFileFor(url);
+  const folder = file.parentDirectory;
+  const name = file.name;
   if (file.exists && (file.size ?? 0) > 0) return file.uri;
   folder.create({ intermediates: true, idempotent: true });
   const temp = new File(folder, `${name}.download`);
