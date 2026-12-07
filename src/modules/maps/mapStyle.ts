@@ -71,6 +71,11 @@ export function buildMapStyle(regions: InstalledRegion[]): StyleSpec {
       sources[regionId('world', region.id)] = { type: 'vector', url: `pmtiles://${region.files.basemap}` };
       regionLayers.push(...regionBasemapLayers(region.id));
     }
+    // IFR add-ons downloaded for this region.
+    for (const [kind, sourceId] of [['ifr-low', IFR_LOW_SOURCE_ID], ['ifr-high', IFR_HIGH_SOURCE_ID]] as const) {
+      const file = region.files[kind];
+      if (file) sources[regionId(sourceId, region.id)] = { type: 'raster', url: `pmtiles://${file}`, tileSize: 256 };
+    }
     if (region.files.sectional) {
       sources[regionId(SECTIONAL_SOURCE_ID, region.id)] = {
         type: 'raster',

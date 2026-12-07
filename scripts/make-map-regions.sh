@@ -4,6 +4,8 @@
 # For every region in REGIONS below:
 #   Standard  basemap cut from the world file (zoom 0-MAXZOOM, 12 today) and, for US regions,
 #             the FAA sectional. Only the needed parts of the big R2 files are downloaded.
+#   IFR       (optional add-ons, US lower 48) the FAA IFR Low and IFR High enroute charts cut to
+#             the region; the app offers them next to the region download. SKIP_IFR=yes skips them.
 #   Detailed  (optional) a high-zoom basemap built for that region on its own, published at
 #             tiles/detail/<id>.pmtiles. The script finds it and offers it in the app; it is not
 #             copied. A full-detail world (~120 GB) is never needed: add detailed files region
@@ -26,6 +28,10 @@ set -euo pipefail
 TILES="https://tiles.flightelevate.com/tiles"
 WORLD="${WORLD:-$TILES/world-2026-11-26.pmtiles}"        # keep in sync with src/config.ts
 SECTIONAL="${SECTIONAL:-$TILES/sectional-2026-10-29.pmtiles}"
+IFR_LOW="${IFR_LOW:-$TILES/ifr-low-2026-10-29.pmtiles}"      # keep in sync with src/config.ts
+IFR_HIGH="${IFR_HIGH:-$TILES/ifr-high-2026-10-29.pmtiles}"
+# Where the IFR charts have tiles (lower 48): regions outside it get no IFR add-ons.
+IFR_BOUNDS="-131.2,23.1,-62.6,50.1"
 DETAIL_BASE="${DETAIL_BASE:-$TILES/detail}"             # detailed files: $DETAIL_BASE/<id>.pmtiles
 MAXZOOM="${MAXZOOM:-12}"   # standard detail: 12 shows towns and roads, plenty for VFR
 OUT="${OUT:-map-regions}"
@@ -48,8 +54,10 @@ for r in json.load(open(sys.argv[1]))["regions"]:
     w, s, e, n = r["bbox"]
     padded = ",".join(str(round(x, 4)) for x in (w - pad, max(s - pad, -85), e + pad, min(n + pad, 85)))
     exact = ",".join(str(x) for x in r["bbox"])
-    print("|".join([r["id"], r["name"], r.get("group", ""), exact, padded, "yes" if r.get("sectional") else "no"]))
-' "$REGIONS_FILE" "$PAD")
+    iw, is_, ie, in_ = (float(x) for x in sys.argv[3].split(","))
+    ifr = r.get("sectional") and w < ie and e > iw and s < in_ and n > is_
+    print("|".join([r["id"], r["name"], r.get("group", ""), exact, padded, "yes" if r.get("sectional") else "no", "yes" if ifr else "no"]))
+' "$REGIONS_FILE" "$PAD" "$IFR_BOUNDS")
 echo "${#REGIONS[@]} regions from $REGIONS_FILE"
 
 VERSION="$(basename "$WORLD" .pmtiles)+$(basename "$SECTIONAL" .pmtiles)+z$MAXZOOM"
@@ -81,13 +89,20 @@ json_str() { python3 -c 'import json,sys;print(json.dumps(sys.argv[1]))' "$1"; }
 
 json_regions=""
 for entry in "${REGIONS[@]}"; do
-  IFS='|' read -r id name group bbox padded sectional <<<"$entry"
+  IFS='|' read -r id name group bbox padded sectional ifr <<<"$entry"
   echo "==> $name"
 
   base="$id-basemap-$(basename "$WORLD" .pmtiles)-z$MAXZOOM.pmtiles"
   extract "$WORLD" "$OUT/$base" --bbox="$padded" --maxzoom="$MAXZOOM"
   sect="$id-sectional-$(basename "$SECTIONAL" .pmtiles).pmtiles"
   [ "$sectional" = "yes" ] && extract "$SECTIONAL" "$OUT/$sect" --bbox="$bbox"
+  # IFR add-ons: optional, so a region is listed even if they are not built yet.
+  ifrlo="$id-$(basename "$IFR_LOW")"
+  ifrhi="$id-$(basename "$IFR_HIGH")"
+  if [ "$ifr" = "yes" ] && [ "${SKIP_IFR:-}" != "yes" ]; then
+    extract "$IFR_LOW" "$OUT/$ifrlo" --bbox="$bbox"
+    extract "$IFR_HIGH" "$OUT/$ifrhi" --bbox="$bbox"
+  fi
   # Leave a region out of the list until all its files are built.
   if [ ! -f "$OUT/$base" ] || { [ "$sectional" = "yes" ] && [ ! -f "$OUT/$sect" ]; }; then
     echo "    (left out of regions.json until its files are built)"
@@ -108,6 +123,10 @@ for entry in "${REGIONS[@]}"; do
   if [ "$sectional" = "yes" ]; then
     files="$files,{\"kind\":\"sectional\",\"url\":\"$PUBLIC_BASE/$sect\",\"bytes\":$(size "$OUT/$sect")}"
   fi
+  # Optional add-ons: not part of the region download or its size; older apps that do not know
+  # "optional" would download them too, so only list them once the app supports them.
+  [ -f "$OUT/$ifrlo" ] && files="$files,{\"kind\":\"ifr-low\",\"optional\":true,\"url\":\"$PUBLIC_BASE/$ifrlo\",\"bytes\":$(size "$OUT/$ifrlo")}"
+  [ -f "$OUT/$ifrhi" ] && files="$files,{\"kind\":\"ifr-high\",\"optional\":true,\"url\":\"$PUBLIC_BASE/$ifrhi\",\"bytes\":$(size "$OUT/$ifrhi")}"
 
   IFS=',' read -r w s e n <<<"$bbox"
   group_json=""

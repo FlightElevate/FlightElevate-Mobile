@@ -593,7 +593,9 @@ export default function NativeMap() {
   const offline = net.isInternetReachable === false;
   const useDownloaded = installed.length > 0 && (offline || filters.preferDownloaded);
   // An FAA IFR enroute chart (R2) is on the map: IFR Low / High picked and online.
-  const ifrChartShown = (filters.chart === 'ifr_low' || filters.chart === 'ifr_high') && !useDownloaded;
+  const ifrKind = filters.chart === 'ifr_low' ? 'ifr-low' : filters.chart === 'ifr_high' ? 'ifr-high' : null;
+  // Online the R2 chart; on downloaded maps only where a region has that IFR add-on saved.
+  const ifrChartShown = !!ifrKind && (!useDownloaded || installed.some((r) => r.files[ifrKind]));
 
   return (
     <View style={styles.fill}>
@@ -670,9 +672,23 @@ export default function NativeMap() {
           ) : null,
         )}
 
-        {/* FAA IFR enroute charts (R2) for IFR Low / IFR High. Online only: not in downloaded regions yet. */}
+        {/* FAA IFR enroute charts for IFR Low / IFR High: online from R2, offline from each region's IFR add-on. */}
         <SectionalLayer id="fe-ifr-low-raster" source={IFR_LOW_SOURCE_ID} opacity={filters.sectionalOpacity} visible={filters.chart === 'ifr_low' && !useDownloaded} />
         <SectionalLayer id="fe-ifr-high-raster" source={IFR_HIGH_SOURCE_ID} opacity={filters.sectionalOpacity} visible={filters.chart === 'ifr_high' && !useDownloaded} />
+
+        {installed.flatMap((region) =>
+          (['ifr-low', 'ifr-high'] as const).map((kind) =>
+            region.files[kind] ? (
+              <SectionalLayer
+                key={`${kind}-${region.id}`}
+                id={regionId(`fe-${kind}-raster`, region.id)}
+                source={regionId(kind === 'ifr-low' ? IFR_LOW_SOURCE_ID : IFR_HIGH_SOURCE_ID, region.id)}
+                opacity={filters.sectionalOpacity}
+                visible={useDownloaded && ifrKind === kind}
+              />
+            ) : null,
+          ),
+        )}
 
         {/* Drawn above the basemap and sectional; read from files saved on the phone. */}
         <AviationLayers
