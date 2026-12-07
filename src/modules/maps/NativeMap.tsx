@@ -592,6 +592,8 @@ export default function NativeMap() {
   // Offline (or "use downloaded maps only"), draw the downloaded regions instead of R2.
   const offline = net.isInternetReachable === false;
   const useDownloaded = installed.length > 0 && (offline || filters.preferDownloaded);
+  // An FAA IFR enroute chart (R2) is on the map: IFR Low / High picked and online.
+  const ifrChartShown = (filters.chart === 'ifr_low' || filters.chart === 'ifr_high') && !useDownloaded;
 
   return (
     <View style={styles.fill}>
@@ -679,9 +681,11 @@ export default function NativeMap() {
           airspace={filters.airspace}
           sua={filters.sua}
           navaids={filters.navaids || planning}
-          airwaysLow={filters.airwaysLow}
-          airwaysHigh={filters.airwaysHigh}
-          fixes={filters.fixes || planning}
+          // The FAA IFR chart already draws airways and fixes: the app's own lines would double them.
+          // Offline (no IFR chart in downloaded regions) they stay, so IFR still shows the airways.
+          airwaysLow={filters.airwaysLow && !ifrChartShown}
+          airwaysHigh={filters.airwaysHigh && !ifrChartShown}
+          fixes={(filters.fixes && !ifrChartShown) || planning}
         />
 
         {/* The planned route is always mounted; live weather and TFRs (added whenever their data
