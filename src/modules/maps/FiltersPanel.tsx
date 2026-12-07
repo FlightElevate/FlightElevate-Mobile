@@ -1,6 +1,7 @@
 import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 
 import type { AviationStatus } from './aviationData';
+import ChartSwitch from './ChartSwitch';
 import { AVIATION_ROWS, FILTER_ROWS, SECTIONAL_OPACITIES, WEATHER_ROWS, type Filters } from './mapFilters';
 
 function offlineText({ savedAt, updating, offline }: AviationStatus): string {
@@ -33,6 +34,11 @@ export default function FiltersPanel({ aviationStatus, hasDownloads, filters, on
       </View>
 
       <ScrollView contentContainerStyle={styles.content}>
+        <Text style={styles.section}>CHART</Text>
+        <View style={styles.chartRow}>
+          <ChartSwitch filters={filters} onChange={onChange} compact />
+        </View>
+
         <Text style={styles.section}>AVIATION</Text>
         {AVIATION_ROWS.map(({ key, label }) => (
           <View key={key} style={styles.row}>
@@ -133,6 +139,7 @@ const styles = StyleSheet.create({
   content: { padding: 16, paddingTop: 12 },
   section: { fontSize: 12, fontWeight: '700', letterSpacing: 1, color: '#5b6573', marginBottom: 4 },
   sectionGap: { marginTop: 16 },
+  chartRow: { paddingTop: 6, paddingBottom: 14 },
   row: {
     flexDirection: 'row',
     justifyContent: 'space-between',

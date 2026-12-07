@@ -29,6 +29,7 @@ import { routeBounds, withWaypoints, type Waypoint, type WaypointType } from './
 import { nmPerPoint, placeFromMap } from './flightplan/mapEdit';
 import { usePlanModel } from './flightplan/planModel';
 import RouteDrawer from './flightplan/RouteDrawer';
+import ChartSwitch from './ChartSwitch';
 import RouteStrip, { type DrawerTab } from './flightplan/RouteStrip';
 import LiveLayers from './LiveLayers';
 import TfrPanel, { type TfrListItem } from './TfrPanel';
@@ -695,6 +696,8 @@ export default function NativeMap() {
           </View>
         )}
         <View style={styles.flex} />
+        {/* VFR / IFR Low / IFR High where there is room (iPad, open Duo); always in Layers too. */}
+        {winW >= 700 ? <ChartSwitch filters={filters} onChange={update} /> : null}
         <Pressable onPress={togglePlanning} style={[styles.chip, planning && styles.chipPlan]} accessibilityRole="button" accessibilityLabel="Flight plan">
           <Text style={[styles.chipText, planning && styles.chipTextOn]}>Plan</Text>
         </Pressable>

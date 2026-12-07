@@ -32,7 +32,14 @@ export type FilterKey =
   | 'buildings'
   | 'boundaries';
 
+/** Chart presets, like VFR / IFR Low / IFR High on a Garmin or EFB (same as the website). */
+export type ChartKey = 'vfr' | 'ifr_low' | 'ifr_high';
+
 export type Filters = Record<FilterKey, boolean> & {
+  /** The chart preset last picked (layers can still be switched one by one after it). */
+  chart: ChartKey;
+  /** The Sectional switch before an IFR chart turned it off, put back on VFR. */
+  sectionalVfr: boolean;
   sectionalOpacity: number;
   /** Use downloaded country maps even when online (saves data; blank outside them). */
   preferDownloaded: boolean;
@@ -67,6 +74,44 @@ export const FILTER_ROWS: { key: FilterKey; label: string }[] = [
 ];
 
 
+/**
+ * The website's presets (aviationOverlays.js CHART_PRESETS). Picking one sets these layers;
+ * weather, TFRs and the route keep the pilot's choice. The FAA sectional is a VFR chart, so an IFR
+ * preset turns it off and VFR puts it back as it was.
+ */
+export const CHART_PRESETS: { key: ChartKey; label: string; set: Partial<Record<FilterKey, boolean>> }[] = [
+  {
+    key: 'vfr',
+    label: 'VFR',
+    set: { airports: true, airspace: true, sua: true, navaids: true, airwaysLow: false, airwaysHigh: false, fixes: false, airfields: true, roads: true, places: true, water: true, landcover: true, buildings: true, boundaries: true },
+  },
+  {
+    key: 'ifr_low',
+    label: 'IFR Low',
+    set: { airports: true, airspace: true, sua: true, navaids: true, airwaysLow: true, airwaysHigh: false, fixes: true, airfields: true, roads: false, places: true, water: true, landcover: false, buildings: false, boundaries: true },
+  },
+  {
+    key: 'ifr_high',
+    label: 'IFR High',
+    set: { airports: true, airspace: false, sua: true, navaids: true, airwaysLow: false, airwaysHigh: true, fixes: true, airfields: false, roads: false, places: true, water: true, landcover: false, buildings: false, boundaries: true },
+  },
+];
+
+/** The filter change for picking a chart preset. */
+export function chartChange(filters: Filters, key: ChartKey): Partial<Filters> {
+  const preset = CHART_PRESETS.find((p) => p.key === key);
+  if (!preset) return {};
+  const change: Partial<Filters> = { ...preset.set, chart: key };
+  const wasIfr = filters.chart !== 'vfr';
+  if (key === 'vfr') {
+    if (wasIfr) change.sectional = filters.sectionalVfr;
+  } else {
+    if (!wasIfr) change.sectionalVfr = filters.sectional;
+    change.sectional = false;
+  }
+  return change;
+}
+
 export const SECTIONAL_OPACITIES = [0.25, 0.5, 0.75, 1];
 
 // Same defaults as the website.
@@ -83,6 +128,8 @@ const DEFAULTS: Filters = {
   radar: false,
   sigwx: false,
   sectional: false,
+  chart: 'vfr',
+  sectionalVfr: false,
   sectionalOpacity: 1,
   preferDownloaded: false,
   airfields: true,
