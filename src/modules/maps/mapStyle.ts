@@ -1,7 +1,7 @@
 import { layers, namedFlavor } from '@protomaps/basemaps';
 import type { MapProps } from '@maplibre/maplibre-react-native';
 
-import { MAP_SECTIONAL_URL, MAP_TILES_URL } from '@/config';
+import { MAP_IFR_HIGH_URL, MAP_IFR_LOW_URL, MAP_SECTIONAL_URL, MAP_TILES_URL } from '@/config';
 import type { InstalledRegion } from './offlineRegions';
 
 type StyleSpec = Exclude<MapProps['mapStyle'], string>;
@@ -22,6 +22,9 @@ const FLAVOR = {
 
 /** Source id of the FAA sectional chart; NativeMap adds its layer and shows or hides it. */
 export const SECTIONAL_SOURCE_ID = 'sectional';
+/** FAA IFR enroute charts from R2, shown for the IFR Low / IFR High chart presets. */
+export const IFR_LOW_SOURCE_ID = 'ifr-low';
+export const IFR_HIGH_SOURCE_ID = 'ifr-high';
 
 /** Empty layer between the base map (+ sectional) and the overlays. */
 export const OVERLAY_ANCHOR_ID = 'fe-overlay-anchor';
@@ -58,6 +61,8 @@ export function buildMapStyle(regions: InstalledRegion[]): StyleSpec {
       tileSize: 256,
       attribution: 'Sectional charts: FAA',
     },
+    [IFR_LOW_SOURCE_ID]: { type: 'raster', url: `pmtiles://${MAP_IFR_LOW_URL}`, tileSize: 256, attribution: 'IFR enroute charts: FAA' },
+    [IFR_HIGH_SOURCE_ID]: { type: 'raster', url: `pmtiles://${MAP_IFR_HIGH_URL}`, tileSize: 256, attribution: 'IFR enroute charts: FAA' },
   };
   const regionLayers: StyleLayer[] = [];
 

@@ -36,7 +36,7 @@ import TfrPanel, { type TfrListItem } from './TfrPanel';
 import { useAviationData } from './aviationData';
 import FiltersPanel from './FiltersPanel';
 import { filterForLayer, FILTERABLE_LAYERS, useMapFilters } from './mapFilters';
-import { BASEMAP_LAYERS, buildMapStyle, OVERLAY_ANCHOR_ID, regionId, SECTIONAL_SOURCE_ID } from './mapStyle';
+import { BASEMAP_LAYERS, buildMapStyle, IFR_HIGH_SOURCE_ID, IFR_LOW_SOURCE_ID, OVERLAY_ANCHOR_ID, regionId, SECTIONAL_SOURCE_ID } from './mapStyle';
 import { useInstalledRegions } from './offlineRegions';
 
 // Before any GPS fix: centre of the continental US, zoomed out far enough to see it all.
@@ -667,6 +667,10 @@ export default function NativeMap() {
             />
           ) : null,
         )}
+
+        {/* FAA IFR enroute charts (R2) for IFR Low / IFR High. Online only: not in downloaded regions yet. */}
+        <SectionalLayer id="fe-ifr-low-raster" source={IFR_LOW_SOURCE_ID} opacity={filters.sectionalOpacity} visible={filters.chart === 'ifr_low' && !useDownloaded} />
+        <SectionalLayer id="fe-ifr-high-raster" source={IFR_HIGH_SOURCE_ID} opacity={filters.sectionalOpacity} visible={filters.chart === 'ifr_high' && !useDownloaded} />
 
         {/* Drawn above the basemap and sectional; read from files saved on the phone. */}
         <AviationLayers
