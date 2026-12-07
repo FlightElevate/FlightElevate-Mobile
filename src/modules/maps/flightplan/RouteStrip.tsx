@@ -1,9 +1,9 @@
 import { memo, useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 
 import { loadAirportIndex } from '../aviation/airportSearch';
 import { nmText, timeText } from '../aviation/navMath';
-import { insertWaypoint, moveWaypoint, removeWaypoint, routeWordsOf, withFrom, withParsedRoute, withTo, type FlightPlanState, type Waypoint } from './flightPlan';
+import { insertWaypoint, moveWaypoint, newFlight, removeWaypoint, routeWordsOf, withFrom, withParsedRoute, withTo, type FlightPlanState, type Waypoint } from './flightPlan';
 import { badLegsFrom, setBadLegs, setPreview } from './hints';
 import { nearestLeg } from './mapEdit';
 import { loadNavData } from './navData';
@@ -190,8 +190,29 @@ export default memo(function RouteStrip({ plan, model, onChange, selected, onSel
     </View>
   );
 
+  // New flight right on the strip, asking first when there is something to lose.
+  const hasRoute = wps.length > 0 || Boolean(plan.route);
+  const startNew = () => {
+    const reset = () => {
+      setText('');
+      setEndText('');
+      setField(null);
+      setNote('');
+      onSelect(null);
+      onChange(newFlight(plan));
+    };
+    if (!hasRoute) return reset();
+    Alert.alert('Start a new flight?', 'Clears the route, FOB and load. The aircraft and its numbers stay. Save this flight first to keep it.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'New flight', style: 'destructive', onPress: reset },
+    ]);
+  };
+
   const buttons = (
     <>
+      <Pressable onPress={startNew} disabled={!hasRoute} style={[styles.seg, styles.newSeg, !hasRoute && styles.dim]} accessibilityRole="button" accessibilityLabel="New flight">
+        <Text style={[styles.segText, styles.newSegText]}>New flight</Text>
+      </Pressable>
       <Seg label="Zoom" onPress={onZoom} />
       <Seg label="Edit" onPress={onEdit} />
       <Seg label="Nav log" on={drawer === 'navlog'} onPress={() => onDrawer(drawer === 'navlog' ? null : 'navlog')} />
@@ -353,9 +374,11 @@ const styles = StyleSheet.create({
   stat: { minWidth: 56 },
   statLabel: { fontSize: 11, fontWeight: '600', color: '#7a8392', textTransform: 'uppercase', letterSpacing: 0.4 },
   statValue: { fontSize: 15, fontWeight: '700', color: '#1a1f26', fontVariant: ['tabular-nums'] },
-  buttonsRow: { flexDirection: 'row', gap: 6, paddingHorizontal: 12, paddingTop: 8 },
-  seg: { paddingHorizontal: 10, paddingVertical: 7, borderRadius: 8, backgroundColor: '#eef1f6' },
+  buttonsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 5, paddingHorizontal: 12, paddingTop: 8 },
+  seg: { paddingHorizontal: 9, paddingVertical: 7, borderRadius: 8, backgroundColor: '#eef1f6' },
   segOn: { backgroundColor: '#1a1f26' },
-  segText: { fontSize: 14, fontWeight: '600', color: '#1a1f26' },
+  segText: { fontSize: 13, fontWeight: '600', color: '#1a1f26' },
   segTextOn: { color: '#fff' },
+  newSeg: { backgroundColor: '#fdecec' },
+  newSegText: { color: '#c0392b' },
 });
