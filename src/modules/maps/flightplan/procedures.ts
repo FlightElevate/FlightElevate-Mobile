@@ -323,6 +323,23 @@ function pickRunwayTrans(proc: Procedure, id: string, runway: string | null): { 
 
 export type ProcRoute = { points: ProcPoint[]; note: string };
 
+/** The runway's other end: 35L -> 17R, 04 -> 22, 18C -> 36C. */
+export function reciprocalRunway(runway: string): string | null {
+  const m = /^(\d{1,2})([LRC]?)$/.exec(String(runway).replace(/^RW/, ''));
+  if (!m) return null;
+  const n = (Number(m[1]) + 18) % 36 || 36;
+  const side = m[2] === 'L' ? 'R' : m[2] === 'R' ? 'L' : m[2];
+  return `${String(n).padStart(2, '0')}${side}`;
+}
+
+/** Where a departure leaves the runway: the threshold of the other end ([lon, lat]), or null. */
+export function departureEnd(apt: AirportProcedures | null, runway: string | null): [number, number] | null {
+  const other = runway ? reciprocalRunway(runway) : null;
+  if (!other || !apt?.runways) return null;
+  const pos = apt.runways[other] ?? apt.runways[other.replace(/^0/, '')];
+  return pos ? [pos[0], pos[1]] : null;
+}
+
 /** SID: runway transition -> common route -> enroute transition. */
 export function sidPoints(apt: AirportProcedures | null, id: string, runway: string | null = null, transition: string | null = null): ProcRoute | null {
   const proc = apt?.sids?.[id];
@@ -335,7 +352,11 @@ export function sidPoints(apt: AirportProcedures | null, id: string, runway: str
   // Start at the runway threshold so the line leaves from the runway (SIDs begin with heading legs).
   const rwyPos = runway ? apt?.runways?.[runway] : null;
   const start: ProcPoint[] = rwyPos ? [{ type: 'fix', ident: `RW${runway}`, name: id, lon: rwyPos[0], lat: rwyPos[1], lim: null }] : [];
-  return { points: join(start, legsToPoints(rw.key ? t[rw.key] : [], id, 'climb'), legsToPoints(common, id, 'climb'), legsToPoints(enroute, id, 'climb')), note };
+  const points = join(start, legsToPoints(rw.key ? t[rw.key] : [], id, 'climb'), legsToPoints(common, id, 'climb'), legsToPoints(enroute, id, 'climb'));
+  // Take off along the runway: the line to the first fix runs to the far end of the runway, then turns.
+  const der = rwyPos ? departureEnd(apt, runway) : null;
+  if (der && points.length > 1 && points[0].ident === `RW${runway}` && !points[1].arc) points[1] = { ...points[1], path: [der] };
+  return { points, note };
 }
 
 /** STAR: enroute transition -> common route -> runway transition. */

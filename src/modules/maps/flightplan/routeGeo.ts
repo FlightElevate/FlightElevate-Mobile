@@ -36,8 +36,17 @@ export function greatCircle(from: Pos, to: Pos, maxStepNm = 20): Pos[] {
 
 /** One leg's line: the RF arc when the leg is one, else the great circle. */
 export function legLine(a: Waypoint, b: Waypoint): Pos[] {
-  return b.arc ? arcPoints([a.lon, a.lat], [b.lon, b.lat], b.arc.center, b.arc.turn) : greatCircle([a.lon, a.lat], [b.lon, b.lat]);
+  if (b.arc) return arcPoints([a.lon, a.lat], [b.lon, b.lat], b.arc.center, b.arc.turn);
+  if (b.path?.length) {
+    // Through the given points (a SID's climb-out along the runway), then on to b.
+    const stops: Pos[] = [[a.lon, a.lat], ...b.path, [b.lon, b.lat]];
+    return stops.slice(1).flatMap((p, i) => greatCircle(stops[i], p).slice(i ? 1 : 0));
+  }
+  return greatCircle([a.lon, a.lat], [b.lon, b.lat]);
 }
+
+/** The stub between the airport's reference point and a runway threshold: not drawn, it is not flown. */
+const runwayStub = (a: Waypoint, b: Waypoint) => (a.type === 'airport' && Boolean(b.proc) && /^RW\d/.test(b.ident)) || (b.type === 'airport' && Boolean(a.proc) && /^RW\d/.test(a.ident));
 
 /** The missed approach as one dashed line (empty without an approach). */
 export function missedLine(missed: readonly Waypoint[] | null | undefined): FeatureCollection<LineString> {
@@ -71,6 +80,7 @@ export function buildRouteGeo(waypoints: readonly Waypoint[], activeLeg = 0): Ro
   for (let i = 1; i < waypoints.length; i++) {
     const a = waypoints[i - 1];
     const b = waypoints[i];
+    if (runwayStub(a, b)) continue;
     legs.push({
       type: 'Feature',
       // Procedure legs are short and many: no distance / course label on them.

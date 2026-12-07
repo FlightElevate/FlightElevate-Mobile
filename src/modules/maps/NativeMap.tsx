@@ -679,7 +679,8 @@ export default function NativeMap() {
           fixes={filters.fixes || planning}
         />
 
-        {/* Live weather and TFRs on top (need signal; METARs/TFRs keep the last copy offline). */}
+        {/* The planned route is always mounted; live weather and TFRs (added whenever their data
+            comes in) are inserted under it, so the route's line, SID / STAR points and limits stay on top. */}
         <RouteLayers route={route} />
         <LiveLayers metars={filters.metars} tfrs={filters.tfrs} radar={filters.radar} sigwx={filters.sigwx} radarMinutesAgo={radarAgo} radarPreload={filters.radar && radarAgo !== 0} />
       </MapLibreMap>
@@ -731,7 +732,8 @@ export default function NativeMap() {
       )}
 
       {searchOpen && (
-        <View style={[styles.panelWrap, { top: top + 52, right: layout.mapRight }]} pointerEvents="box-none">
+        // Above the route strip (same top), so the search box isn't hidden while planning.
+        <View style={[styles.panelWrap, { top: top + 52, right: layout.mapRight, zIndex: 30, elevation: 30 }]} pointerEvents="box-none">
           <AirportSearch
             near={searchOpen}
             maxHeight={height - top - 52 - insets.bottom - 100}
@@ -765,7 +767,8 @@ export default function NativeMap() {
         </View>
       ) : null}
       {planning && drawer && layout.drawerH > 0 ? (
-        <View style={[styles.drawerWrap, { bottom: layout.bottom, height: layout.drawerH, left: layout.mapLeft, right: layout.mapRight }]}>
+        // Beside the tool rail, not over it: zoom out and the rest stay in reach with the panel open.
+        <View style={[styles.drawerWrap, { bottom: layout.bottom, height: layout.drawerH, left: layout.mapLeft + RAIL_W + 8, right: layout.mapRight }]}>
           <RouteDrawer plan={route} model={model} tab={drawer} onTab={setDrawer} onChange={setRoute} />
         </View>
       ) : null}

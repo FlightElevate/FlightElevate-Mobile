@@ -7,7 +7,7 @@ import { loadAirportIndex } from '../aviation/airportSearch';
 import { getFlightPlan, setFlightPlan } from './store';
 import { withApproachPoints, withParsedRoute, type FlightPlanState } from './flightPlan';
 import { loadNavData } from './navData';
-import { approachPoints, loadProcedures, type AirportProcedures } from './procedures';
+import { approachPoints, departureEnd, loadProcedures, type AirportProcedures } from './procedures';
 import { parseRouteSafe } from './routeParser';
 
 /** Procedures of an airport: undefined while loading, null when it has none (or isn't in the US). */
@@ -39,6 +39,13 @@ function missing(plan: FlightPlanState, dep: AirportProcedures | null, arr: Airp
   const w = words(plan.route);
   if (!refreshed.has(plan.route) && plan.waypoints.some((p) => p.proc && p.proc !== '@APP' && !('lim' in p))) {
     refreshed.add(plan.route);
+    return true;
+  }
+  // A SID saved before the line ran along the runway (no climb-out to the far end yet).
+  const [, rw, next] = plan.waypoints;
+  const rwId = rw?.proc && /^RW\d/.test(rw.ident) ? rw.ident.slice(2) : null;
+  if (rwId && next?.proc === rw.proc && !next.path && !next.arc && departureEnd(dep, rwId) && !refreshed.has(`${plan.route}#der`)) {
+    refreshed.add(`${plan.route}#der`);
     return true;
   }
   return w.some((x, i) => {

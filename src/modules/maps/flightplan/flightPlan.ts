@@ -45,6 +45,8 @@ export type Waypoint = {
   lim?: ProcLimit | null;
   /** RF leg ending here: a constant-radius arc around `center`. */
   arc?: { center: [number, number]; turn: 'L' | 'R' } | null;
+  /** Points the line to this waypoint is drawn through: a SID's climb-out along the runway to its far end. */
+  path?: [number, number][];
   /** Airway the leg to this point is flown on (V24, J45), for the LEGS page. */
   via?: string;
   /** Procedure points: how the leg to this point is flown, and its approach role (IAF, FAF...). */

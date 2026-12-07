@@ -40,15 +40,17 @@ export default memo(function RouteDrawer({ plan, model, tab, onTab, onChange }: 
             <Text style={[styles.tabText, tab === t && styles.tabTextOn]}>{t === 'profile' ? 'Profile' : 'Nav log'}</Text>
           </Pressable>
         ))}
-        <View style={styles.flex} />
+        {/* The summary takes what room is left and is cut short, so Close always stays in view. */}
         {profile ? (
-          <Text style={styles.headNote}>
+          <Text style={styles.headNote} numberOfLines={1}>
             Climb {timeText(profile.phases.climb.minutes)} · cruise {timeText(profile.phases.cruise.minutes)} · descent {timeText(profile.phases.descent.minutes)}
             {profile.withWind ? ' · forecast winds' : ''}
           </Text>
-        ) : null}
-        <Pressable onPress={() => onTab(null)} hitSlop={10} style={styles.hide} accessibilityRole="button" accessibilityLabel="Hide panel">
-          <Text style={styles.hideText}>Hide</Text>
+        ) : (
+          <View style={styles.flex} />
+        )}
+        <Pressable onPress={() => onTab(null)} hitSlop={10} style={styles.hide} accessibilityRole="button" accessibilityLabel="Close panel">
+          <Text style={styles.hideText}>✕ Close</Text>
         </Pressable>
       </View>
 
@@ -165,8 +167,8 @@ const styles = StyleSheet.create({
   tabOn: { backgroundColor: '#1a1f26' },
   tabText: { fontSize: 14, fontWeight: '600', color: '#1a1f26' },
   tabTextOn: { color: '#fff' },
-  headNote: { fontSize: 12, color: '#7a8392', marginRight: 8 },
-  hide: { paddingHorizontal: 10, paddingVertical: 6 },
+  headNote: { flex: 1, minWidth: 0, fontSize: 12, color: '#7a8392', marginRight: 4, textAlign: 'right' },
+  hide: { flexShrink: 0, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, backgroundColor: '#eef1f6' },
   hideText: { fontSize: 14, fontWeight: '600', color: '#1976d2' },
   empty: { margin: 16, fontSize: 14, color: '#7a8392' },
   row: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, paddingVertical: 7, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#eef1f5', gap: 6 },

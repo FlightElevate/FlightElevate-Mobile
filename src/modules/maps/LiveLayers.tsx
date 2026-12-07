@@ -1,6 +1,9 @@
 import { memo, useEffect, useRef, useState } from 'react';
 import { GeoJSONSource, Layer, RasterSource } from '@maplibre/maplibre-react-native';
 
+/** The planned route's first layer (RouteLayers, always mounted): live layers go under it. */
+const UNDER_ROUTE = 'fe-route-casing';
+
 import { loadMetars, loadTfrs } from './aviation';
 
 /**
@@ -122,7 +125,7 @@ export default memo(function LiveLayers({ metars, tfrs, radar, sigwx, radarOpaci
             maxzoom={10}
             attribution="Radar: NWS NEXRAD via Iowa Environmental Mesonet"
           >
-            <Layer
+            <Layer beforeId={UNDER_ROUTE}
               id={`${radarKey(m)}-raster`}
               type="raster"
               paint={{ 'raster-opacity': m === current ? radarOpacity : 0, 'raster-fade-duration': 0 }}
@@ -133,17 +136,17 @@ export default memo(function LiveLayers({ metars, tfrs, radar, sigwx, radarOpaci
       {sigwx && (
         <>
           <GeoJSONSource key={`gairmet-${wxTick}`} id="fe-gairmet" data={`${AWC}/gairmet?format=geojson`}>
-            <Layer id="fe-gairmet-fill" type="fill" paint={{ 'fill-color': gColor as never, 'fill-opacity': 0.07 }} />
-            <Layer
+            <Layer beforeId={UNDER_ROUTE} id="fe-gairmet-fill" type="fill" paint={{ 'fill-color': gColor as never, 'fill-opacity': 0.07 }} />
+            <Layer beforeId={UNDER_ROUTE}
               id="fe-gairmet-line"
               type="line"
               paint={{ 'line-color': gColor as never, 'line-width': 1.5, 'line-dasharray': [4, 2] }}
             />
           </GeoJSONSource>
           <GeoJSONSource key={`sigmet-${wxTick}`} id="fe-sigmet" data={`${AWC}/airsigmet?format=geojson`}>
-            <Layer id="fe-sigmet-fill" type="fill" paint={{ 'fill-color': sColor as never, 'fill-opacity': 0.12 }} />
-            <Layer id="fe-sigmet-line" type="line" paint={{ 'line-color': sColor as never, 'line-width': 2 }} />
-            <Layer
+            <Layer beforeId={UNDER_ROUTE} id="fe-sigmet-fill" type="fill" paint={{ 'fill-color': sColor as never, 'fill-opacity': 0.12 }} />
+            <Layer beforeId={UNDER_ROUTE} id="fe-sigmet-line" type="line" paint={{ 'line-color': sColor as never, 'line-width': 2 }} />
+            <Layer beforeId={UNDER_ROUTE}
               id="fe-wx-label"
               type="symbol"
               minzoom={5}
@@ -162,7 +165,7 @@ export default memo(function LiveLayers({ metars, tfrs, radar, sigwx, radarOpaci
 
       {metarData && (
         <GeoJSONSource id="fe-metars" data={metarData as never}>
-          <Layer
+          <Layer beforeId={UNDER_ROUTE}
             id="fe-metars-circle"
             type="circle"
             filter={['all', ['has', 'cat'], METAR_THIN_FILTER] as never}
@@ -191,14 +194,14 @@ export default memo(function LiveLayers({ metars, tfrs, radar, sigwx, radarOpaci
 
       {tfrData && (
         <GeoJSONSource id="fe-tfrs" data={tfrData as never}>
-          <Layer id="fe-tfrs-fill" type="fill" layout={{ visibility: vis(tfrs) }} paint={{ 'fill-color': TFR, 'fill-opacity': 0.14 }} />
-          <Layer
+          <Layer beforeId={UNDER_ROUTE} id="fe-tfrs-fill" type="fill" layout={{ visibility: vis(tfrs) }} paint={{ 'fill-color': TFR, 'fill-opacity': 0.14 }} />
+          <Layer beforeId={UNDER_ROUTE}
             id="fe-tfrs-line"
             type="line"
             layout={{ visibility: vis(tfrs) }}
             paint={{ 'line-color': TFR, 'line-width': ['interpolate', ['linear'], ['zoom'], 4, 1.2, 10, 2.5] as never }}
           />
-          <Layer
+          <Layer beforeId={UNDER_ROUTE}
             id="fe-tfrs-label"
             type="symbol"
             minzoom={7}
