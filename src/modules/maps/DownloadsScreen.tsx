@@ -120,32 +120,34 @@ function RegionRow({ region, downloads, plates, plateCount }: { region: Region; 
   );
 }
 
-/** IFR Low / IFR High for a downloaded region: add or remove each one (US lower 48). */
+/** IFR Low / IFR High for a downloaded region, one line each like Plates (US lower 48). */
 function AddOnsLine({ region, downloads }: { region: Region; downloads: Downloads }) {
   const c = useColors();
   const saved = downloads.installed[region.id];
   const addOns = regionAddOns(region);
   if (!saved || !addOns.length) return null;
   return (
-    <View style={styles.platesRow}>
-      <Text style={[styles.status, { color: c.muted, flex: 1 }]}>
-        {addOns.map((f) => `${saved.files[f.kind] ? '✓ ' : ''}${ADD_ON_LABELS[f.kind as keyof typeof ADD_ON_LABELS]} ${formatBytes(f.bytes)}`).join(' · ')}
-      </Text>
+    <>
       {addOns.map((f) => {
         const kind = f.kind as keyof typeof ADD_ON_LABELS;
         const have = !!saved.files[kind];
         return (
-          <Button
-            key={kind}
-            title={have ? `Remove ${ADD_ON_LABELS[kind]}` : `+ ${ADD_ON_LABELS[kind]}`}
-            variant="secondary"
-            size="small"
-            disabled={!!downloads.download}
-            onPress={() => (have ? removeAddOn(region.id, kind) : void downloadAddOn(region, kind))}
-          />
+          <View key={kind} style={styles.platesRow}>
+            <Text style={[styles.status, { color: c.muted, flex: 1 }]}>
+              {have ? '✓ ' : ''}
+              {ADD_ON_LABELS[kind]} · {formatBytes(f.bytes)}
+            </Text>
+            <Button
+              title={have ? `Remove ${ADD_ON_LABELS[kind]}` : `+ ${ADD_ON_LABELS[kind]}`}
+              variant="secondary"
+              size="small"
+              disabled={!!downloads.download}
+              onPress={() => (have ? removeAddOn(region.id, kind) : void downloadAddOn(region, kind))}
+            />
+          </View>
         );
       })}
-    </View>
+    </>
   );
 }
 

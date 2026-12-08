@@ -595,6 +595,11 @@ export default function NativeMap() {
   // Offline (or "use downloaded maps only"), draw the downloaded regions instead of R2.
   const offline = net.isInternetReachable === false;
   const useDownloaded = installed.length > 0 && (offline || filters.preferDownloaded);
+  const downloadedBadge = (
+    <View style={[styles.chip, styles.badge]}>
+      <Text style={styles.badgeText}>{offline ? 'Offline · downloaded maps' : 'Downloaded maps'}</Text>
+    </View>
+  );
   // An FAA IFR enroute chart (R2) is on the map: IFR Low / High picked and online.
   const ifrKind = filters.chart === 'ifr_low' ? 'ifr-low' : filters.chart === 'ifr_high' ? 'ifr-high' : null;
   // Online the R2 chart; on downloaded maps only where a region has that IFR add-on saved.
@@ -717,11 +722,7 @@ export default function NativeMap() {
       <View style={[StyleSheet.absoluteFill, { left: insets.left, right: insets.right }]} pointerEvents="box-none">
       {/* Slim top bar (top-right: on iPad the window controls take the top-left corner). */}
       <View style={[styles.topBar, { top, left: layout.mapLeft + (cameraReserve ? 0 : RAIL_W + 8), right: layout.mapRight + cameraReserve }]} pointerEvents="box-none">
-        {useDownloaded && (
-          <View style={[styles.chip, styles.badge]}>
-            <Text style={styles.badgeText}>{offline ? 'Offline · downloaded maps' : 'Downloaded maps'}</Text>
-          </View>
-        )}
+        {useDownloaded && winW >= 700 ? downloadedBadge : null}
         <View style={styles.flex} />
         {/* VFR / IFR Low / IFR High one tap away where there is room (iPad, open Duo); on a phone it is in Layers. */}
         {winW >= 700 ? <ChartSwitch filters={filters} onChange={update} /> : null}
@@ -735,6 +736,13 @@ export default function NativeMap() {
           <SettingsButton />
         </View>
       </View>
+
+      {/* Narrow screens: the badge sits under the bar, so Plan and search keep their room. */}
+      {useDownloaded && winW < 700 ? (
+        <View style={[styles.badgeRow, { top: top + 46, left: layout.mapLeft + RAIL_W + 8 }]} pointerEvents="none">
+          {downloadedBadge}
+        </View>
+      ) : null}
 
       {/* Tool rail on the left edge: layers, radar, sectional, position, zoom. */}
       <View style={[styles.rail, { top: layout.railTop, left: layout.mapLeft }]}>
@@ -914,6 +922,7 @@ const styles = StyleSheet.create({
   chipTextOn: { color: '#fff' },
   badge: { backgroundColor: '#1a1f26' },
   badgeText: { fontSize: 13, fontWeight: '600', color: '#fff' },
+  badgeRow: { position: 'absolute' },
   chartWrap: { position: 'absolute', left: 12 },
   flex: { flex: 1 },
   chipPlan: { backgroundColor: '#a0169f' },

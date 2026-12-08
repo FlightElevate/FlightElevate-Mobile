@@ -333,9 +333,11 @@ export async function downloadAddOn(region: Region, kind: AddOnKind) {
     if (target.exists) target.delete();
     temp.move(target);
     const current = state.installed[region.id] ?? saved;
+    // A fresh handle: the size read from `target` can be 0 right after the move.
+    const size = new File(folder, `${kind}.pmtiles`).size || file.bytes;
     saveInstalled({
       ...state.installed,
-      [region.id]: { ...current, files: { ...current.files, [kind]: target.uri }, bytes: current.bytes + (target.size ?? file.bytes) },
+      [region.id]: { ...current, files: { ...current.files, [kind]: target.uri }, bytes: current.bytes + size },
     });
   } catch {
     if (!controller.signal.aborted) setState({ error: `Could not download ${ADD_ON_LABELS[kind]} for ${region.name}. Try again.` });
@@ -353,7 +355,7 @@ export function removeAddOn(id: string, kind: AddOnKind) {
   let bytes = 0;
   try {
     const f = new File(uri);
-    bytes = f.size ?? 0;
+    bytes = f.size || 0;
     if (f.exists) f.delete();
   } catch {
     // Already gone.
