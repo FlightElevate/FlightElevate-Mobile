@@ -65,14 +65,14 @@ function RegionRow({ region, downloads, plates, plateCount }: { region: Region; 
 
   return (
     <View style={[styles.row, { borderTopColor: c.border }]}>
+      {/* The region and its download on top; plates and IFR as lines below, buttons on the same right edge. */}
+      <View style={styles.rowTop}>
       <View style={styles.rowText}>
         <Text style={[styles.name, { color: c.text }]}>
           {saved && !active ? '✓ ' : ''}
           {region.name}
         </Text>
         <Text style={[styles.status, { color: needsUpdate ? c.warning : c.muted }]}>{status}</Text>
-        {saved && inCatalog && !active ? <AddOnsLine region={region} downloads={downloads} /> : null}
-        <PlatesLine region={region} plates={plates} count={plateCount} />
         {active && (
           <View style={[styles.track, { backgroundColor: c.chip }]}>
             <View
@@ -113,6 +113,9 @@ function RegionRow({ region, downloads, plates, plateCount }: { region: Region; 
           ))
         )}
       </View>
+      </View>
+      {saved && inCatalog && !active ? <AddOnsLine region={region} downloads={downloads} /> : null}
+      <PlatesLine region={region} plates={plates} count={plateCount} />
     </View>
   );
 }
@@ -331,20 +334,18 @@ export default function DownloadsScreen() {
 const styles = StyleSheet.create({
   list: { paddingVertical: 0 },
   row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
+    gap: 8,
     paddingVertical: 12,
     borderTopWidth: StyleSheet.hairlineWidth,
   },
+  rowTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
   rowText: { flex: 1, gap: 2 },
   name: { fontSize: 17, fontWeight: '600' },
   status: { fontSize: 14 },
   actions: { flexDirection: 'row', gap: 8, alignItems: 'center' },
   track: { height: 6, borderRadius: 3, overflow: 'hidden', marginTop: 6 },
   fill: { height: 6, borderRadius: 3 },
-  platesRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 4 },
+  platesRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 8 },
   cardAction: { flexDirection: 'row', justifyContent: 'flex-end', marginTop: 8 },
   deleteAll: { alignSelf: 'center', paddingVertical: 12 },
   deleteAllText: { fontSize: 15, fontWeight: '600', color: '#D93025' },
