@@ -363,6 +363,9 @@ export default function NativeMap() {
   }, []);
 
   const top = insets.top + 8;
+  // Screens whose camera and clock sit in a pill at the top right (the folded iPhone Duo) report
+  // almost no top inset: keep the top bar clear of that corner.
+  const cameraReserve = !wide && insets.top < 40 ? 84 : 0;
   // Fit the route between the panels that cover the map.
   const fitRoute = useCallback(
     (b: [number, number, number, number] | null) => {
@@ -713,20 +716,23 @@ export default function NativeMap() {
       {/* Everything floating over the map, kept clear of the side safe areas (tab bar column). */}
       <View style={[StyleSheet.absoluteFill, { left: insets.left, right: insets.right }]} pointerEvents="box-none">
       {/* Slim top bar (top-right: on iPad the window controls take the top-left corner). */}
-      <View style={[styles.topBar, { top, left: layout.mapLeft + RAIL_W + 8, right: layout.mapRight }]} pointerEvents="box-none">
+      <View style={[styles.topBar, { top, left: layout.mapLeft + (cameraReserve ? 0 : RAIL_W + 8), right: layout.mapRight + cameraReserve }]} pointerEvents="box-none">
         {useDownloaded && (
           <View style={[styles.chip, styles.badge]}>
             <Text style={styles.badgeText}>{offline ? 'Offline · downloaded maps' : 'Downloaded maps'}</Text>
           </View>
         )}
         <View style={styles.flex} />
-        {/* VFR / IFR Low / IFR High where there is room (iPad, open Duo); always in Layers too. */}
-        {winW >= 700 ? <ChartSwitch filters={filters} onChange={update} /> : null}
+        {/* VFR / IFR Low / IFR High, always in reach (short labels on a phone; also in Layers). */}
+        <ChartSwitch filters={filters} onChange={update} short={winW < 700} />
         <Pressable onPress={togglePlanning} style={[styles.chip, planning && styles.chipPlan]} accessibilityRole="button" accessibilityLabel="Flight plan">
           <Text style={[styles.chipText, planning && styles.chipTextOn]}>Plan</Text>
         </Pressable>
         <Pressable onPress={() => void openSearch()} style={[styles.chip, styles.searchChip]} accessibilityRole="search" accessibilityLabel="Search airports">
-          <Text style={styles.searchText} numberOfLines={1}>⌕  Airport, navaid, fix</Text>
+          {/* A phone's top bar also holds the chart switch: search shrinks to its icon there. */}
+          <Text style={[styles.searchText, winW < 700 && styles.searchIcon]} numberOfLines={1}>
+            {winW < 700 ? '⌕' : '⌕  Airport, navaid, fix'}
+          </Text>
         </Pressable>
         <View style={styles.chip}>
           <SettingsButton />
@@ -914,8 +920,9 @@ const styles = StyleSheet.create({
   chartWrap: { position: 'absolute', left: 12 },
   flex: { flex: 1 },
   chipPlan: { backgroundColor: '#a0169f' },
-  searchChip: { flexShrink: 1, minWidth: 0, maxWidth: 320 },
+  searchChip: { flexShrink: 1, minWidth: 44, maxWidth: 320 },
   searchText: { fontSize: 15, color: '#7a8392' },
+  searchIcon: { fontSize: 20, color: '#1a1f26' },
   rail: {
     position: 'absolute',
     width: RAIL_W,
