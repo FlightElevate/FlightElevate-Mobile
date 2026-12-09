@@ -624,10 +624,22 @@ export default function NativeMap() {
   // Offline (or "use downloaded maps only"), draw the downloaded regions instead of R2.
   const offline = net.isInternetReachable === false;
   const useDownloaded = installed.length > 0 && (offline || filters.preferDownloaded);
-  const downloadedBadge = (
+  // Offline: just says so. Online it is the "Use downloaded maps only" setting, and a tap turns it
+  // off (with it on, charts show only inside downloaded regions, which is easy to forget).
+  const downloadedBadge = offline ? (
     <View style={[styles.chip, styles.badge]}>
-      <Text style={styles.badgeText}>{offline ? 'Offline · downloaded maps' : 'Downloaded maps'}</Text>
+      <Text style={styles.badgeText}>Offline · downloaded maps</Text>
     </View>
+  ) : (
+    <Pressable
+      onPress={() => update({ preferDownloaded: false })}
+      style={[styles.chip, styles.badge]}
+      accessibilityRole="button"
+      accessibilityLabel="Downloaded maps only. Tap to use online charts"
+      hitSlop={6}
+    >
+      <Text style={styles.badgeText}>Downloaded maps only  ✕</Text>
+    </Pressable>
   );
   // An FAA IFR enroute chart (R2) is on the map: IFR Low / High picked and online.
   const ifrKind = filters.chart === 'ifr_low' ? 'ifr-low' : filters.chart === 'ifr_high' ? 'ifr-high' : null;
@@ -773,7 +785,7 @@ export default function NativeMap() {
 
       {/* Narrow screens: the badge sits under the bar, so Plan and search keep their room. */}
       {useDownloaded && winW < 700 ? (
-        <View style={[styles.badgeRow, { top: top + 46, left: layout.mapLeft + RAIL_W + 8 }]} pointerEvents="none">
+        <View style={[styles.badgeRow, { top: top + 46, left: layout.mapLeft + RAIL_W + 8 }]} pointerEvents="box-none">
           {downloadedBadge}
         </View>
       ) : null}
