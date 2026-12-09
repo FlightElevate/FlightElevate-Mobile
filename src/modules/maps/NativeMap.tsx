@@ -29,6 +29,7 @@ import { routeBounds, withWaypoints, type Waypoint, type WaypointType } from './
 import { nmPerPoint, placeFromMap } from './flightplan/mapEdit';
 import { usePlanModel } from './flightplan/planModel';
 import TodArcLayer from './flightplan/TodArcLayer';
+import CompassButton, { type CompassHandle } from './CompassButton';
 import RouteDrawer from './flightplan/RouteDrawer';
 import ChartSwitch from './ChartSwitch';
 import RouteStrip, { type DrawerTab } from './flightplan/RouteStrip';
@@ -168,6 +169,9 @@ export default function NativeMap() {
   const [editOpen, setEditOpen] = useState(false);
   const model = usePlanModel(route, { active: planning, terrain: drawer === 'profile' });
   const [follow, setFollow] = useState(false);
+  // Following your position: map held north up, or turned with your track (the default).
+  const [northUp, setNorthUp] = useState(false);
+  const compassRef = useRef<CompassHandle>(null);
   const [locating, setLocating] = useState(false);
   const chart = useOpenChart();
   const mapRef = useRef<MapRef>(null);
@@ -362,6 +366,30 @@ export default function NativeMap() {
     if (zoom == null) return;
     cameraRef.current?.zoomTo(Math.max(0, Math.min(18, Math.round(zoom) + delta)), { duration: 250 });
   }, []);
+
+  // Compass (as the website's): turn the map back to north up, or flatten it when it is already
+  // north up but tilted. While following your position it switches track up / north up.
+  const onCompass = useCallback(() => {
+    if (follow) {
+      const next = !northUp;
+      setNorthUp(next);
+      const view = compassRef.current?.get();
+      if (next && view) {
+        // Plain following keeps the map's last rotation: turn it to north, then keep following
+        // (the camera move can end tracking, so it is switched back on after the turn).
+        setTimeout(() => {
+          cameraRef.current?.easeTo({ center: view.center, bearing: 0, duration: 400 });
+          setTimeout(() => setFollow(true), 500);
+        }, 50);
+      }
+      return;
+    }
+    const view = compassRef.current?.get();
+    if (!view) return;
+    const bearing = ((((view.bearing % 360) + 540) % 360) - 180);
+    if (Math.abs(bearing) > 0.5) cameraRef.current?.easeTo({ center: view.center, bearing: 0, duration: 600 });
+    else if (view.pitch > 0.5) cameraRef.current?.easeTo({ center: view.center, pitch: 0, duration: 600 });
+  }, [follow, northUp]);
 
   const top = insets.top + 8;
   // Screens whose camera and clock sit in a pill at the top right (the folded iPhone Duo) report
@@ -613,12 +641,15 @@ export default function NativeMap() {
         style={styles.fill}
         onPress={(e) => void onMapPress(e.nativeEvent.point, e.nativeEvent.lngLat as [number, number])}
         mapStyle={mapStyle}
-        compass
+        // Our own compass is on the rail (the built-in one sat under the settings button).
+        compass={false}
         scaleBar
         onDidFailLoadingMap={() => setFailed(true)}
         onRegionWillChange={(e) => {
           if (e.nativeEvent.userInteraction) userMoved.current = true;
         }}
+        onRegionIsChanging={(e) => compassRef.current?.set(e.nativeEvent.center as [number, number], e.nativeEvent.bearing, e.nativeEvent.pitch)}
+        onRegionDidChange={(e) => compassRef.current?.set(e.nativeEvent.center as [number, number], e.nativeEvent.bearing, e.nativeEvent.pitch)}
         onDidFinishLoadingMap={() => {
           setFailed(false);
           setMapReady(true);
@@ -627,7 +658,7 @@ export default function NativeMap() {
         <Camera
           ref={cameraRef}
           initialViewState={START}
-          trackUserLocation={follow ? 'course' : undefined}
+          trackUserLocation={follow ? (northUp ? 'default' : 'course') : undefined}
           onTrackUserLocationChange={(e) => {
             if (!e.nativeEvent.trackUserLocation) setFollow(false);
           }}
@@ -747,12 +778,13 @@ export default function NativeMap() {
         </View>
       ) : null}
 
-      {/* Tool rail on the left edge: layers, radar, sectional, position, zoom. */}
+      {/* Tool rail on the left edge: layers, radar, sectional, position, compass, zoom. */}
       <View style={[styles.rail, { top: layout.railTop, left: layout.mapLeft }]}>
         <RailButton label="Layers" icon="≡" on={panelOpen} onPress={() => (setSearchOpen(null), setPanelOpen((o) => !o))} />
         <RailButton label="Radar" icon="◉" symbol="cloud.rain.fill" badge="play.fill" on={filters.radar} onPress={() => update({ radar: !filters.radar })} />
         <RailButton label="Sectional" icon="▦" on={filters.sectional} onPress={() => update({ sectional: !filters.sectional })} />
         <RailButton label={locating ? (follow ? 'Stop following' : 'Follow') : 'My position'} icon="➤" on={locating} onPress={() => void onLocate()} />
+        <CompassButton ref={compassRef} following={follow} northUp={northUp} onPress={onCompass} />
         <View style={styles.railRule} />
         <RailButton label="Zoom in" icon="+" onPress={() => void zoomBy(1)} />
         <RailButton label="Zoom out" icon="−" onPress={() => void zoomBy(-1)} />

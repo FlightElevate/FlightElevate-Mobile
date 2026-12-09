@@ -20,6 +20,8 @@ const M_TO_FT = 3.28084;
 const MS_TO_KT = 1.943844;
 /** GPS altitudes kept for the vertical speed. */
 const VS_WINDOW_MS = 20000;
+/** No GPS update for this long: the live arc goes (back to the planned one). */
+const STALE_MS = 30000;
 
 /**
  * The green "banana" (Garmin's arc to altitude): at the planned top of descent on the route, or,
@@ -38,7 +40,10 @@ export const TodArcLayer = memo(function TodArcLayer({ waypoints, profile, arrEl
       setFix(null);
       return undefined;
     }
+    let stale: ReturnType<typeof setTimeout> | undefined;
     const onUpdate = (p: GeolocationPosition) => {
+      clearTimeout(stale);
+      stale = setTimeout(() => setFix(null), STALE_MS);
       const c = p.coords;
       const gsKt = c.speed != null && c.speed >= 0 ? c.speed * MS_TO_KT : 0;
       const t = p.timestamp || Date.now();
@@ -59,6 +64,7 @@ export const TodArcLayer = memo(function TodArcLayer({ waypoints, profile, arrEl
     LocationManager.addListener(onUpdate);
     return () => {
       LocationManager.removeListener(onUpdate);
+      clearTimeout(stale);
       samples.current = [];
     };
   }, [live]);
