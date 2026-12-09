@@ -28,6 +28,7 @@ import RoutePlanner, { RouteLayers, useFlightPlan, useProcedureSync } from './fl
 import { routeBounds, withWaypoints, type Waypoint, type WaypointType } from './flightplan/flightPlan';
 import { nmPerPoint, placeFromMap } from './flightplan/mapEdit';
 import { usePlanModel } from './flightplan/planModel';
+import TodArcLayer from './flightplan/TodArcLayer';
 import RouteDrawer from './flightplan/RouteDrawer';
 import ChartSwitch from './ChartSwitch';
 import RouteStrip, { type DrawerTab } from './flightplan/RouteStrip';
@@ -715,6 +716,8 @@ export default function NativeMap() {
         {/* The planned route is always mounted; live weather and TFRs (added whenever their data
             comes in) are inserted under it, so the route's line, SID / STAR points and limits stay on top. */}
         <RouteLayers route={route} />
+        {/* Green arc (Garmin's "banana"): planned top of descent, or live while flying. */}
+        <TodArcLayer waypoints={route.waypoints} profile={model.profile} arrElevFt={model.elev.arr} descentFpm={model.perf.descentFpm} live={locating} />
         <LiveLayers metars={filters.metars} tfrs={filters.tfrs} radar={filters.radar} sigwx={filters.sigwx} radarMinutesAgo={radarAgo} radarPreload={filters.radar && radarAgo !== 0} />
       </MapLibreMap>
 
