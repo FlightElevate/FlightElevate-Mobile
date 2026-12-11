@@ -36,8 +36,9 @@ export default function LoginScreen() {
         edgeToEdge
         actions={
           <>
-            {/* In-app sign-up with an email code comes next; until then accounts are created on the website. */}
-            <Button title="Create account" variant="secondary" onPress={() => Linking.openURL(WEB_URL)} />
+            {/* Sign-up is on the website's pilot form (email confirmation, then sign in here).
+                In-app sign-up with an email code comes later. */}
+            <Button title="Create account" variant="secondary" onPress={() => Linking.openURL(`${WEB_URL}/register?type=pilot`)} />
             <Button title="Sign in" onPress={submit} loading={busy} />
           </>
         }>
