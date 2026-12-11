@@ -6,6 +6,9 @@ export type PlanSummary = {
   free_logbook_hours: number;
   logged_hours: number | null;
   can_add_logbook_entry: boolean;
+  /** PILOT_FREE_ACCESS: everyone has Logbook + Maps at no charge for now; checkout is paused. */
+  free_access?: boolean;
+  free_access_message?: string | null;
 };
 
 export type User = {

@@ -40,6 +40,8 @@ export default function PlansScreen() {
 
   const current = user?.personal_plan;
   const hasPlan = !!current?.plan;
+  // Free for now: every pilot has the full Logbook + Maps bundle and nothing can be bought.
+  const freeAccess = !!current?.free_access;
   const shown = plans.filter((p) => p.interval === interval);
 
   const buy = async (p: PilotPlan) => {
@@ -80,7 +82,16 @@ export default function PlansScreen() {
   return (
     <Screen edgeToEdge actions={hasPlan ? <Button title="Manage plan" onPress={manage} loading={busy === 'portal'} /> : undefined}>
       <Title>Plans</Title>
-      {hasPlan ? (
+      {freeAccess ? (
+        <>
+          <Banner tone="info">Your plan: Logbook + Maps, free for now.</Banner>
+          <Body muted>
+            {current?.free_access_message ||
+              'FlightElevate is free for pilots right now: unlimited logbook and the aviation map are included at no charge.'}
+          </Body>
+          <Body muted>We will tell you before any paid plan applies.</Body>
+        </>
+      ) : hasPlan ? (
         <>
           <Banner tone="info">You are on the {current?.plan === 'bundle' ? 'Logbook + Maps' : current?.plan} plan.</Banner>
         </>
