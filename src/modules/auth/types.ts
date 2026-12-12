@@ -9,6 +9,20 @@ export type PlanSummary = {
   /** PILOT_FREE_ACCESS: everyone has Logbook + Maps at no charge for now; checkout is paused. */
   free_access?: boolean;
   free_access_message?: string | null;
+  /** Standard free hours (300) and extra free hours Super Admin gave this pilot; free_logbook_hours is both. */
+  base_free_hours?: number;
+  extra_free_hours?: number;
+  /**
+   * May pay for a plan now. False while inside the free hours (the backend refuses checkout
+   * then), when checkout is switched off (PILOT_CHECKOUT_ENABLED) or during free access.
+   * Pay buttons follow this.
+   */
+  can_buy?: boolean;
+  buy_blocked?: 'free_access' | 'checkout_off' | 'covered_by_school' | 'under_free_hours' | null;
+  buy_blocked_message?: string | null;
+  checkout_enabled?: boolean;
+  /** PILOT_MAPS_FREE: the map is free for everyone. */
+  maps_free?: boolean;
 };
 
 export type User = {
