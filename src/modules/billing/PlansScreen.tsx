@@ -42,6 +42,8 @@ export default function PlansScreen() {
   const hasPlan = !!current?.plan;
   // Free for now: every pilot has the full Logbook + Maps bundle and nothing can be bought.
   const freeAccess = !!current?.free_access;
+  // Under the free hours, or checkout switched off: no pay buttons (the backend refuses anyway).
+  const canBuy = current?.can_buy ?? true;
   const shown = plans.filter((p) => p.interval === interval);
 
   const buy = async (p: PilotPlan) => {
@@ -100,6 +102,7 @@ export default function PlansScreen() {
           <Body muted>
             Your first {current?.free_logbook_hours ?? 300} logbook hours are free. A plan keeps your logbook unlimited.
           </Body>
+          {!canBuy && current?.buy_blocked_message ? <Banner tone="info">{current.buy_blocked_message}</Banner> : null}
           <Row>
             <Chip label="Yearly" selected={interval === 'year'} onPress={() => setInterval('year')} />
             <Chip label="Monthly" selected={interval === 'month'} onPress={() => setInterval('month')} />
@@ -114,12 +117,14 @@ export default function PlansScreen() {
                 </Body>
               </Row>
               {p.description ? <Body muted>{p.description}</Body> : null}
-              <Row style={{ justifyContent: 'flex-end' }}>
-                <Button title="Choose" onPress={() => buy(p)} loading={busy === p.id} disabled={busy !== null} />
-              </Row>
+              {canBuy ? (
+                <Row style={{ justifyContent: 'flex-end' }}>
+                  <Button title="Choose" onPress={() => buy(p)} loading={busy === p.id} disabled={busy !== null} />
+                </Row>
+              ) : null}
             </Card>
           ))}
-          <Body muted>Payment is handled securely by Stripe. Cancel any time.</Body>
+          {canBuy ? <Body muted>Payment is handled securely by Stripe. Cancel any time.</Body> : null}
         </>
       )}
       <ErrorText>{error}</ErrorText>

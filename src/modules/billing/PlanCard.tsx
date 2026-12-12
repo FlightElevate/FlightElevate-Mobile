@@ -28,13 +28,18 @@ export function PlanCard({ plan, compact }: { plan?: PlanSummary; compact?: bool
   const used = plan.logged_hours ?? 0;
   const free = plan.free_logbook_hours;
   if (!plan.can_add_logbook_entry) {
+    const canBuy = plan.can_buy ?? true;
     return (
       <>
         <Banner>
           You have used your {free} free logbook hours. Your entries are safe and you can still view and export them. A
           plan is needed to add new entries.
         </Banner>
-        <Row style={{ justifyContent: 'flex-end' }}><Button title="Choose a plan" onPress={() => router.push('/plans')} /></Row>
+        {canBuy ? (
+          <Row style={{ justifyContent: 'flex-end' }}><Button title="Choose a plan" onPress={() => router.push('/plans')} /></Row>
+        ) : plan.buy_blocked_message ? (
+          <Body muted>{plan.buy_blocked_message}</Body>
+        ) : null}
       </>
     );
   }
