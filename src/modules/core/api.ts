@@ -1,3 +1,5 @@
+import { Platform } from 'react-native';
+
 import { API_URL } from '@/config';
 import { getToken } from '@/modules/auth/token';
 
@@ -51,7 +53,8 @@ type Options = {
 
 export async function api<T>(path: string, options: Options = {}): Promise<{ data: T; meta: Record<string, unknown> | null }> {
   const { method = 'GET', body, auth = true } = options;
-  const headers: Record<string, string> = { Accept: 'application/json' };
+  // X-Client-Platform: the backend uses it for the iOS-only checkout switch (PILOT_CHECKOUT_IOS).
+  const headers: Record<string, string> = { Accept: 'application/json', 'X-Client-Platform': Platform.OS };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (auth) {
     const token = await getToken();

@@ -1,4 +1,5 @@
 import { useRouter } from 'expo-router';
+import { Platform } from 'react-native';
 
 import type { PlanSummary } from '@/modules/auth/types';
 import { Banner, Body, Button, Card, Row } from '@/modules/ui';
@@ -28,7 +29,9 @@ export function PlanCard({ plan, compact }: { plan?: PlanSummary; compact?: bool
   const used = plan.logged_hours ?? 0;
   const free = plan.free_logbook_hours;
   if (!plan.can_add_logbook_entry) {
-    const canBuy = plan.can_buy ?? true;
+    const iosBlocked = Platform.OS === 'ios' && !plan.checkout_ios_enabled;
+    const canBuy = (plan.can_buy ?? true) && !iosBlocked;
+    const blockedMessage = iosBlocked ? 'Plans are not available in the iOS app yet.' : plan.buy_blocked_message;
     return (
       <>
         <Banner>
@@ -37,8 +40,8 @@ export function PlanCard({ plan, compact }: { plan?: PlanSummary; compact?: bool
         </Banner>
         {canBuy ? (
           <Row style={{ justifyContent: 'flex-end' }}><Button title="Choose a plan" onPress={() => router.push('/plans')} /></Row>
-        ) : plan.buy_blocked_message ? (
-          <Body muted>{plan.buy_blocked_message}</Body>
+        ) : blockedMessage ? (
+          <Body muted>{blockedMessage}</Body>
         ) : null}
       </>
     );
