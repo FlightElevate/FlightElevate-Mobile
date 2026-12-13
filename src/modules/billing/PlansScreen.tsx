@@ -1,5 +1,6 @@
 import * as WebBrowser from 'expo-web-browser';
 import { useEffect, useState } from 'react';
+import { Platform } from 'react-native';
 
 import { useAuth } from '@/modules/auth/AuthContext';
 import { errorText } from '@/modules/core/api';
@@ -42,6 +43,11 @@ export default function PlansScreen() {
   const hasPlan = !!current?.plan;
   // Free for now: every pilot has the full Logbook + Maps bundle and nothing can be bought.
   const freeAccess = !!current?.free_access;
+  // Under the free hours, checkout switched off, or the iOS app before Apple in-app purchase:
+  // no pay buttons (the backend refuses anyway).
+  const iosBlocked = Platform.OS === 'ios' && !current?.checkout_ios_enabled;
+  const canBuy = (current?.can_buy ?? true) && !iosBlocked;
+  const blockedMessage = iosBlocked ? 'Plans are not available in the iOS app yet.' : current?.buy_blocked_message;
   const shown = plans.filter((p) => p.interval === interval);
 
   const buy = async (p: PilotPlan) => {
@@ -100,6 +106,10 @@ export default function PlansScreen() {
           <Body muted>
             Your first {current?.free_logbook_hours ?? 300} logbook hours are free. A plan keeps your logbook unlimited.
           </Body>
+          {(current?.extra_free_hours ?? 0) > 0 ? (
+            <Banner tone="info">You have an offer: {current?.extra_free_hours} extra free logbook hours.</Banner>
+          ) : null}
+          {!canBuy && blockedMessage ? <Banner tone="info">{blockedMessage}</Banner> : null}
           <Row>
             <Chip label="Yearly" selected={interval === 'year'} onPress={() => setInterval('year')} />
             <Chip label="Monthly" selected={interval === 'month'} onPress={() => setInterval('month')} />
@@ -114,12 +124,14 @@ export default function PlansScreen() {
                 </Body>
               </Row>
               {p.description ? <Body muted>{p.description}</Body> : null}
-              <Row style={{ justifyContent: 'flex-end' }}>
-                <Button title="Choose" onPress={() => buy(p)} loading={busy === p.id} disabled={busy !== null} />
-              </Row>
+              {canBuy ? (
+                <Row style={{ justifyContent: 'flex-end' }}>
+                  <Button title="Choose" onPress={() => buy(p)} loading={busy === p.id} disabled={busy !== null} />
+                </Row>
+              ) : null}
             </Card>
           ))}
-          <Body muted>Payment is handled securely by Stripe. Cancel any time.</Body>
+          {canBuy ? <Body muted>Payment is handled securely by Stripe. Cancel any time.</Body> : null}
         </>
       )}
       <ErrorText>{error}</ErrorText>
