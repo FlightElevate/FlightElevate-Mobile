@@ -102,6 +102,9 @@ export default function PlansScreen() {
           <Body muted>
             Your first {current?.free_logbook_hours ?? 300} logbook hours are free. A plan keeps your logbook unlimited.
           </Body>
+          {(current?.extra_free_hours ?? 0) > 0 ? (
+            <Banner tone="info">You have an offer: {current?.extra_free_hours} extra free logbook hours.</Banner>
+          ) : null}
           {!canBuy && current?.buy_blocked_message ? <Banner tone="info">{current.buy_blocked_message}</Banner> : null}
           <Row>
             <Chip label="Yearly" selected={interval === 'year'} onPress={() => setInterval('year')} />
