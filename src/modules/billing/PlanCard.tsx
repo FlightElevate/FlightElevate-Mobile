@@ -1,8 +1,9 @@
 import { useRouter } from 'expo-router';
-import { Platform } from 'react-native';
 
 import type { PlanSummary } from '@/modules/auth/types';
 import { Banner, Body, Button, Card, Row } from '@/modules/ui';
+
+import { payState } from './subscribeOnWeb';
 
 const PLAN_NAMES: Record<string, string> = { logbook: 'Logbook', maps: 'Maps', bundle: 'Logbook + Maps' };
 
@@ -29,9 +30,7 @@ export function PlanCard({ plan, compact }: { plan?: PlanSummary; compact?: bool
   const used = plan.logged_hours ?? 0;
   const free = plan.free_logbook_hours;
   if (!plan.can_add_logbook_entry) {
-    const iosBlocked = Platform.OS === 'ios' && !plan.checkout_ios_enabled;
-    const canBuy = (plan.can_buy ?? true) && !iosBlocked;
-    const blockedMessage = iosBlocked ? 'Plans are not available in the iOS app yet.' : plan.buy_blocked_message;
+    const { canBuy, message: blockedMessage } = payState(plan);
     return (
       <>
         <Banner>
