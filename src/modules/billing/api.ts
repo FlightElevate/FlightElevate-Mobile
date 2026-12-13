@@ -28,3 +28,20 @@ export async function openPortal(): Promise<string> {
   const { data } = await api<{ url: string }>('/pilot-app/billing-portal', { method: 'POST' });
   return data.url;
 }
+
+/** One of the signed-in person's own plan payments (their personal billing, never a school's). */
+export type PlanPayment = {
+  id: string;
+  created_at: string | null;
+  description: string | null;
+  currency: string;
+  amount: number;
+  amount_refunded: number;
+  status: 'paid' | 'partially_refunded' | 'refunded' | string;
+  receipt_url: string | null;
+};
+
+export async function fetchPayments(): Promise<{ payments: PlanPayment[]; can_manage: boolean }> {
+  const { data } = await api<{ payments: PlanPayment[]; can_manage: boolean }>('/pilot-app/payments');
+  return data;
+}
