@@ -3,12 +3,15 @@ import { useEffect, useState } from 'react';
 
 import { useAuth } from '@/modules/auth/AuthContext';
 import { errorText } from '@/modules/core/api';
-import { Banner, Body, Button, Card, Chip, ErrorText, Row, Screen, Title } from '@/modules/ui';
+import { Banner, Body, Button, Card, Chip, ErrorText, Heading, Row, Screen, Title } from '@/modules/ui';
 
-import { fetchPlans, openPortal, startCheckout, type PilotPlan } from './api';
+import { fetchPayments, fetchPlans, openPortal, startCheckout, type PilotPlan, type PlanPayment } from './api';
 import { payState } from './subscribeOnWeb';
 
 const money = (n: number) => `$${n.toFixed(2)}`;
+const STATUS: Record<string, string> = { paid: 'Paid', partially_refunded: 'Partly refunded', refunded: 'Refunded' };
+// Only open plain https links (Stripe receipts)
+const safeHttps = (url: string | null) => (url && url.toLowerCase().startsWith('https://') ? url : null);
 
 /**
  * Choose or manage a personal plan (pilots with no school). Payment happens on Stripe's secure
@@ -22,6 +25,7 @@ export default function PlansScreen() {
   const [busy, setBusy] = useState<number | 'portal' | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [payments, setPayments] = useState<PlanPayment[]>([]);
 
   const load = async () => {
     try {
@@ -37,6 +41,8 @@ export default function PlansScreen() {
 
   useEffect(() => {
     void load();
+    // Payment history is extra here: if it can't load, the rest of the screen still works.
+    fetchPayments().then((r) => setPayments(r.payments)).catch(() => setPayments([]));
   }, []);
 
   const current = user?.personal_plan;
@@ -132,6 +138,33 @@ export default function PlansScreen() {
           {canBuy ? <Body muted>Payment is handled securely by Stripe. Cancel any time.</Body> : null}
         </>
       )}
+      {payments.length > 0 ? (
+        <>
+          <Heading>Payments</Heading>
+          {payments.map((p) => {
+            const receipt = safeHttps(p.receipt_url);
+            return (
+              <Card key={p.id}>
+                <Row style={{ justifyContent: 'space-between' }}>
+                  <Body style={{ fontWeight: '700' }}>{money(p.amount)}</Body>
+                  <Body muted>{STATUS[p.status] ?? p.status}</Body>
+                </Row>
+                <Body muted>
+                  {[p.created_at ? new Date(p.created_at).toLocaleDateString() : null, p.description || 'FlightElevate plan']
+                    .filter(Boolean)
+                    .join(' · ')}
+                </Body>
+                {p.amount_refunded > 0 ? <Body muted>{money(p.amount_refunded)} refunded</Body> : null}
+                {receipt ? (
+                  <Row style={{ justifyContent: 'flex-end' }}>
+                    <Button title="Receipt" variant="secondary" size="small" onPress={() => void WebBrowser.openBrowserAsync(receipt)} />
+                  </Row>
+                ) : null}
+              </Card>
+            );
+          })}
+        </>
+      ) : null}
       <ErrorText>{error}</ErrorText>
     </Screen>
   );
