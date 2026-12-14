@@ -21,8 +21,11 @@ export type PlanSummary = {
   buy_blocked?: 'free_access' | 'checkout_off' | 'covered_by_school' | 'under_free_hours' | null;
   buy_blocked_message?: string | null;
   checkout_enabled?: boolean;
-  /** PILOT_CHECKOUT_IOS: pay buttons in the iOS app (off until Apple in-app purchase). */
-  checkout_ios_enabled?: boolean;
+  /**
+   * PILOT_CHECKOUT_IN_APP: pay buttons in this app (iOS and Android). Off until App Store /
+   * Play Store in-app purchase exists: pilots subscribe on the website and the plan works here.
+   */
+  checkout_in_app_enabled?: boolean;
   /** PILOT_MAPS_FREE: the map is free for everyone. */
   maps_free?: boolean;
 };

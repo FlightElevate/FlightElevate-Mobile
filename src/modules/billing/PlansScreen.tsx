@@ -1,12 +1,12 @@
 import * as WebBrowser from 'expo-web-browser';
 import { useEffect, useState } from 'react';
-import { Platform } from 'react-native';
 
 import { useAuth } from '@/modules/auth/AuthContext';
 import { errorText } from '@/modules/core/api';
 import { Banner, Body, Button, Card, Chip, ErrorText, Row, Screen, Title } from '@/modules/ui';
 
 import { fetchPlans, openPortal, startCheckout, type PilotPlan } from './api';
+import { payState } from './subscribeOnWeb';
 
 const money = (n: number) => `$${n.toFixed(2)}`;
 
@@ -45,9 +45,7 @@ export default function PlansScreen() {
   const freeAccess = !!current?.free_access;
   // Under the free hours, checkout switched off, or the iOS app before Apple in-app purchase:
   // no pay buttons (the backend refuses anyway).
-  const iosBlocked = Platform.OS === 'ios' && !current?.checkout_ios_enabled;
-  const canBuy = (current?.can_buy ?? true) && !iosBlocked;
-  const blockedMessage = iosBlocked ? 'Plans are not available in the iOS app yet.' : current?.buy_blocked_message;
+  const { canBuy, message: blockedMessage } = payState(current);
   const shown = plans.filter((p) => p.interval === interval);
 
   const buy = async (p: PilotPlan) => {
