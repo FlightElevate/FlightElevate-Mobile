@@ -7,16 +7,19 @@ import { getToken } from '@/modules/auth/token';
  * One way to call the backend. The backend answers
  * { success, data, meta, errors: { message, details } }; Laravel validation errors answer
  * { message, errors: { field: [...] } }. Both become an ApiError.
- * status 0 means no connection (offline or server unreachable).
+ * status 0 means no connection (offline, server unreachable, or no answer in time).
  */
 export class ApiError extends Error {
   status: number;
   details: unknown;
+  /** The server didn't answer within the time limit (status is 0, like offline). */
+  timedOut: boolean;
 
-  constructor(status: number, message: string, details: unknown = null) {
+  constructor(status: number, message: string, details: unknown = null, timedOut = false) {
     super(message);
     this.status = status;
     this.details = details;
+    this.timedOut = timedOut;
   }
 
   get code(): string | undefined {
@@ -49,10 +52,15 @@ type Options = {
   body?: unknown;
   /** false for login: no token sent, and a 401 does not sign the user out. */
   auth?: boolean;
+  /** Give up after this long (ms). A busy server otherwise leaves the app spinning until the OS gives up. */
+  timeoutMs?: number;
 };
 
+/** Long enough for a slow answer on a weak signal; short enough that the user isn't left waiting. */
+export const DEFAULT_TIMEOUT_MS = 15000;
+
 export async function api<T>(path: string, options: Options = {}): Promise<{ data: T; meta: Record<string, unknown> | null }> {
-  const { method = 'GET', body, auth = true } = options;
+  const { method = 'GET', body, auth = true, timeoutMs = DEFAULT_TIMEOUT_MS } = options;
   // X-Client-Platform: the backend uses it for the iOS-only checkout switch (PILOT_CHECKOUT_IOS).
   const headers: Record<string, string> = { Accept: 'application/json', 'X-Client-Platform': Platform.OS };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
@@ -61,22 +69,36 @@ export async function api<T>(path: string, options: Options = {}): Promise<{ dat
     if (token) headers.Authorization = `Bearer ${token}`;
   }
 
-  let res: Response;
-  try {
-    res = await fetch(`${API_URL}${path}`, {
-      method,
-      headers,
-      body: body !== undefined ? JSON.stringify(body) : undefined,
-    });
-  } catch {
-    throw new ApiError(0, 'No connection. Check your internet and try again.');
-  }
+  // The timer covers the whole answer, body included: a server can send headers and then stall.
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
 
+  let res: Response;
   let json: Envelope<T> = {};
   try {
-    json = (await res.json()) as Envelope<T>;
-  } catch {
-    // empty or non-JSON body
+    try {
+      res = await fetch(`${API_URL}${path}`, {
+        method,
+        headers,
+        body: body !== undefined ? JSON.stringify(body) : undefined,
+        signal: controller.signal,
+      });
+    } catch {
+      throw controller.signal.aborted
+        ? new ApiError(0, 'The server is taking too long to answer. Please try again in a moment.', null, true)
+        : new ApiError(0, 'No connection. Check your internet and try again.');
+    }
+
+    try {
+      json = (await res.json()) as Envelope<T>;
+    } catch {
+      // empty or non-JSON body
+      if (controller.signal.aborted) {
+        throw new ApiError(0, 'The server is taking too long to answer. Please try again in a moment.', null, true);
+      }
+    }
+  } finally {
+    clearTimeout(timer);
   }
 
   if (!res.ok || json.success === false) {
