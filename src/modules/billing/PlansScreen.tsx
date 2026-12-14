@@ -6,6 +6,7 @@ import { errorText } from '@/modules/core/api';
 import { Banner, Body, Button, Card, Chip, ErrorText, Heading, Row, Screen, Title } from '@/modules/ui';
 
 import { fetchPayments, fetchPlans, openPortal, startCheckout, type PilotPlan, type PlanPayment } from './api';
+import { payState } from './subscribeOnWeb';
 
 const money = (n: number) => `$${n.toFixed(2)}`;
 const STATUS: Record<string, string> = { paid: 'Paid', partially_refunded: 'Partly refunded', refunded: 'Refunded' };
@@ -48,8 +49,9 @@ export default function PlansScreen() {
   const hasPlan = !!current?.plan;
   // Free for now: every pilot has the full Logbook + Maps bundle and nothing can be bought.
   const freeAccess = !!current?.free_access;
-  // Under the free hours, or checkout switched off: no pay buttons (the backend refuses anyway).
-  const canBuy = current?.can_buy ?? true;
+  // Under the free hours, checkout switched off, or the iOS app before Apple in-app purchase:
+  // no pay buttons (the backend refuses anyway).
+  const { canBuy, message: blockedMessage } = payState(current);
   const shown = plans.filter((p) => p.interval === interval);
 
   const buy = async (p: PilotPlan) => {
@@ -111,7 +113,7 @@ export default function PlansScreen() {
           {(current?.extra_free_hours ?? 0) > 0 ? (
             <Banner tone="info">You have an offer: {current?.extra_free_hours} extra free logbook hours.</Banner>
           ) : null}
-          {!canBuy && current?.buy_blocked_message ? <Banner tone="info">{current.buy_blocked_message}</Banner> : null}
+          {!canBuy && blockedMessage ? <Banner tone="info">{blockedMessage}</Banner> : null}
           <Row>
             <Chip label="Yearly" selected={interval === 'year'} onPress={() => setInterval('year')} />
             <Chip label="Monthly" selected={interval === 'month'} onPress={() => setInterval('month')} />

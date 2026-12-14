@@ -3,6 +3,8 @@ import { useRouter } from 'expo-router';
 import type { PlanSummary } from '@/modules/auth/types';
 import { Banner, Body, Button, Card, Row } from '@/modules/ui';
 
+import { payState } from './subscribeOnWeb';
+
 const PLAN_NAMES: Record<string, string> = { logbook: 'Logbook', maps: 'Maps', bundle: 'Logbook + Maps' };
 
 /**
@@ -28,7 +30,7 @@ export function PlanCard({ plan, compact }: { plan?: PlanSummary; compact?: bool
   const used = plan.logged_hours ?? 0;
   const free = plan.free_logbook_hours;
   if (!plan.can_add_logbook_entry) {
-    const canBuy = plan.can_buy ?? true;
+    const { canBuy, message: blockedMessage } = payState(plan);
     return (
       <>
         <Banner>
@@ -37,8 +39,8 @@ export function PlanCard({ plan, compact }: { plan?: PlanSummary; compact?: bool
         </Banner>
         {canBuy ? (
           <Row style={{ justifyContent: 'flex-end' }}><Button title="Choose a plan" onPress={() => router.push('/plans')} /></Row>
-        ) : plan.buy_blocked_message ? (
-          <Body muted>{plan.buy_blocked_message}</Body>
+        ) : blockedMessage ? (
+          <Body muted>{blockedMessage}</Body>
         ) : null}
       </>
     );
