@@ -9,6 +9,7 @@ import { useOnline } from '@/modules/core/useOnline';
 import { Banner, Body, Button, Card, Heading, Row, Screen, SettingsButton, Title, useColors } from '@/modules/ui';
 
 import { hours, listEntries } from './api';
+import { cardFields } from './cardFields';
 import { exportCsv, exportPdf } from './export';
 import { flushQueue, getQueue, queuedLabel, removeQueued } from './offlineQueue';
 import type { LogbookEntry, QueuedEntry } from './types';
@@ -178,9 +179,17 @@ export default function LogbookScreen() {
             </Row>
             <Body muted>
               {[e.route_from, e.route_to].filter(Boolean).join(' → ') || 'Local'}
+              {e.route_via ? ` via ${e.route_via}` : ''}
               {e.aircraft_source === 'personal' ? ' · Personal aircraft' : e.aircraft_source === 'school' ? ' · School aircraft' : ''}
               {e.pending ? ' · Edit not sent yet' : ''}
             </Body>
+            {/* Every field that has a value (XC, night, PIC, landings…), same as the paper-style logbook */}
+            {cardFields(e).length > 0 ? <Body>{cardFields(e).join('  ·  ')}</Body> : null}
+            {e.notes ? (
+              <Body muted style={{ fontStyle: 'italic' }}>
+                {e.notes.length > 140 ? `${e.notes.slice(0, 140)}…` : e.notes}
+              </Body>
+            ) : null}
           </Card>
         </Pressable>
       ))}

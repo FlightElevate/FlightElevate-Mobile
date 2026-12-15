@@ -10,6 +10,7 @@ export type LogbookEntry = {
   aircraft_source?: 'personal' | 'school' | null;
   route_from?: string | null;
   route_to?: string | null;
+  route_via?: string | null;
   total_hours: number | string | null;
   pic_hours?: number | string | null;
   night_hours?: number | string | null;
