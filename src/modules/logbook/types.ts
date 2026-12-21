@@ -25,6 +25,25 @@ export type LogbookEntry = {
   notes?: string | null;
   /** True while an offline edit of this entry is waiting to be sent. */
   pending?: boolean;
+  /** Imported on the website (CSV or photo) and not confirmed yet: listed, but not counted or exported. */
+  is_draft?: boolean;
+  /** Where an import came from: csv:foreflight, csv:logten, csv:myflightbook, csv:generic or image. */
+  import_source?: string | null;
+  import_batch_id?: string | null;
+  /** Things the import wants the pilot to check, e.g. a possible duplicate. */
+  import_warnings?: ImportWarning[] | null;
+  confirmed_at?: string | null;
+};
+
+/** One note the importer attached to a draft (backend DraftEntryFactory / DuplicateFinder). */
+export type ImportWarning = {
+  code?: string;
+  field?: string | null;
+  message?: string;
+  /** possible_duplicate only: */
+  level?: 'likely' | 'possible';
+  match_id?: number;
+  resolved?: boolean | string;
 };
 
 /** Hour fields of an entry, grouped like the website logbook form. */
