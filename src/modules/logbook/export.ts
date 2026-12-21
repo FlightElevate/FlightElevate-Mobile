@@ -3,11 +3,13 @@ import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 
 import { cachedEntries, hours } from './api';
+import { confirmedOnly } from './drafts';
 import type { LogbookEntry } from './types';
 
 /**
  * Export the pilot's logbook from the backup on the phone, so it works offline too.
  * The file opens in the phone's share sheet: save to Files, AirDrop, email, print.
+ * Unconfirmed imported drafts are left out, like the totals: they aren't part of the logbook yet.
  */
 /** title: CSV header (same as the website). short: PDF header. part: which PDF part (1, 2, or both). */
 type Col = {
@@ -253,7 +255,7 @@ function freshFile(name: string): File {
 }
 
 export async function exportCsv(): Promise<void> {
-  const entries = await cachedEntries();
+  const entries = confirmedOnly(await cachedEntries());
   const file = freshFile(`FlightElevate-logbook-${stamp()}.csv`);
   file.create();
   // Written completely before sharing. The BOM makes Excel read the text as UTF-8.
@@ -262,7 +264,7 @@ export async function exportCsv(): Promise<void> {
 }
 
 export async function exportPdf(pilotName: string, styleId: LogbookStyleId = 'flightelevate'): Promise<void> {
-  const entries = await cachedEntries();
+  const entries = confirmedOnly(await cachedEntries());
   // Landscape US Letter in points: iOS ignores the page size set in the HTML.
   const { uri } = await Print.printToFileAsync({
     html: toHtml(entries, pilotName, styleId),

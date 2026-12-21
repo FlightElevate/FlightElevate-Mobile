@@ -6,9 +6,10 @@ import { aircraftLabel, listMyAircraft, listSchoolAircraft } from '@/modules/air
 import { CATEGORIES, CATEGORY_OPTIONS, CLASSES, classFor, classOptions, type PilotAircraft, type SchoolAircraft } from '@/modules/aircraft/types';
 import { useAuth } from '@/modules/auth/AuthContext';
 import { ApiError, errorText } from '@/modules/core/api';
-import { Body, Button, Chip, ErrorText, Field, Heading, Row, Screen, SelectField } from '@/modules/ui';
+import { Banner, Body, Button, Chip, ErrorText, Field, Heading, Row, Screen, SelectField } from '@/modules/ui';
 
 import { cachedEntries, createEntry, hours, updateEntry } from './api';
+import { isImportDraft, sourceLabel } from './drafts';
 import { enqueue, enqueueUpdate, getQueue, replaceQueuedEntry } from './offlineQueue';
 import { APPROACH_TYPES, CLASS_HOURS_FIELD, COUNT_FIELDS, HOUR_KEYS, HOUR_SECTIONS, type LogbookEntry, type NewEntry } from './types';
 
@@ -75,6 +76,8 @@ export default function NewEntryScreen() {
     setApproaches((list) => (list.includes(t) ? list.filter((x) => x !== t) : [...list, t]));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** Set when editing an imported draft: where it came from. */
+  const [draftSource, setDraftSource] = useState<string | null>(null);
 
   useEffect(() => {
     navigation.setOptions({ title: editId || localId ? 'Edit flight' : 'Log a flight' });
@@ -89,7 +92,11 @@ export default function NewEntryScreen() {
         aircraft_class?: string | null;
       };
       let src: Source | null = null;
-      if (editId) src = (await cachedEntries()).find((e) => e.id === editId) ?? null;
+      if (editId) {
+        const saved = (await cachedEntries()).find((e) => e.id === editId) ?? null;
+        if (saved && isImportDraft(saved)) setDraftSource(sourceLabel(saved.import_source));
+        src = saved;
+      }
       if (localId) {
         const q = (await getQueue()).find((x) => x.localId === localId);
         if (q && q.kind !== 'update') src = q.entry;
@@ -244,6 +251,12 @@ export default function NewEntryScreen() {
 
   return (
     <Screen edgeToEdge actions={<Button title={editId || localId ? 'Save changes' : 'Save entry'} onPress={save} loading={saving} />}>
+      {draftSource ? (
+        <Banner>
+          Imported draft from {draftSource}. Check it against your logbook and save any fixes, then tap Confirm on the
+          Logbook. It doesn't count until it's confirmed.
+        </Banner>
+      ) : null}
       <Field label="Date" value={date} onChangeText={setDate} placeholder="YYYY-MM-DD" />
 
       {keptAircraft ? <Body muted>Aircraft: {keptAircraft} (kept unless you pick another)</Body> : null}
