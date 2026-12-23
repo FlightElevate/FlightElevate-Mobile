@@ -1,6 +1,7 @@
 // Runways and frequencies for the airport screen, from the files built by
 // `npm run map:airports` (scripts/map/build-airport-info.mjs). Community
-// data from OurAirports: good for planning, not official.
+// data from OurAirports: good for planning, not official. US airports have no
+// frequencies in these files: theirs is the FAA's list, through officialFrequencies below.
 //
 // The website serves one file per first letter: aviation/airports/<letter>.json
 // (K.json is about 1.3 MB), an object keyed by identifier. Each file is saved on
@@ -10,6 +11,8 @@
 import { Directory, File, Paths } from 'expo-file-system';
 
 import { WEB_URL } from '@/config';
+
+import { loadSupplement, type Supplement } from './supplement';
 
 const SOURCE_URL = `${WEB_URL}/aviation/airports`;
 const MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
@@ -275,4 +278,17 @@ export async function loadAirportInfo(ident: string | null | undefined): Promise
     };
   }
   return null;
+}
+
+/** The FAA's own frequency list (US airports), or null where the FAA has none and the airport file's list stays. */
+export function officialFrequencies(supplement: Supplement | null | undefined): Frequency[] | null {
+  const list = supplement?.available ? supplement.airport?.details?.comms?.frequencies : null;
+  return Array.isArray(list) && list.length ? list.map(({ type, description, mhz }) => ({ type, description, mhz })) : null;
+}
+
+/** The airport with the FAA's frequencies in place of the file's (same as the website). */
+export async function withOfficialFrequencies(ident: string, info: AirportInfo | null): Promise<AirportInfo | null> {
+  if (!info) return info;
+  const list = officialFrequencies(await loadSupplement(ident).catch(() => null));
+  return list ? { ...info, frequencies: list } : info;
 }

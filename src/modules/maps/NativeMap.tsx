@@ -653,7 +653,7 @@ export default function NativeMap() {
         style={styles.fill}
         onPress={(e) => void onMapPress(e.nativeEvent.point, e.nativeEvent.lngLat as [number, number])}
         mapStyle={mapStyle}
-        // Our own compass is on the rail (the built-in one sat under the settings button).
+        // Our own compass is at the top right (the built-in one sat under the settings button).
         compass={false}
         scaleBar
         onDidFailLoadingMap={() => setFailed(true)}
@@ -790,16 +790,20 @@ export default function NativeMap() {
         </View>
       ) : null}
 
-      {/* Tool rail on the left edge: layers, radar, sectional, position, compass, zoom. */}
+      {/* Tool rail on the left edge: layers, radar, sectional, position, zoom. */}
       <View style={[styles.rail, { top: layout.railTop, left: layout.mapLeft }]}>
         <RailButton label="Layers" icon="≡" on={panelOpen} onPress={() => (setSearchOpen(null), setPanelOpen((o) => !o))} />
         <RailButton label="Radar" icon="◉" symbol="cloud.rain.fill" badge="play.fill" on={filters.radar} onPress={() => update({ radar: !filters.radar })} />
         <RailButton label="Sectional" icon="▦" on={filters.sectional} onPress={() => update({ sectional: !filters.sectional })} />
         <RailButton label={locating ? (follow ? 'Stop following' : 'Follow') : 'My position'} icon="➤" on={locating} onPress={() => void onLocate()} />
-        <CompassButton ref={compassRef} following={follow} northUp={northUp} onPress={onCompass} />
         <View style={styles.railRule} />
         <RailButton label="Zoom in" icon="+" onPress={() => void zoomBy(1)} />
         <RailButton label="Zoom out" icon="−" onPress={() => void zoomBy(-1)} />
+      </View>
+
+      {/* Compass: top right, under the search bar. Not bottom right: the radar bar, plan drawer and sheets open there. */}
+      <View style={[styles.rail, { top: layout.railTop + 8, right: layout.mapRight }]}>
+        <CompassButton ref={compassRef} following={follow} northUp={northUp} onPress={onCompass} />
       </View>
 
       {panelOpen && (

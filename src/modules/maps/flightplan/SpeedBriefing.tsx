@@ -4,7 +4,7 @@
 import { memo, useEffect, useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
-import { loadAirportInfo } from '../aviation/airportInfo';
+import { loadAirportInfo, withOfficialFrequencies } from '../aviation/airportInfo';
 import type { Waypoint } from './flightPlan';
 import type { Perf, Profile } from './profile';
 import { speedRules, type SpeedAirport } from './speedRules';
@@ -22,6 +22,7 @@ export function useSpeedAirport(w: Waypoint | null | undefined): SpeedAirport | 
     if (!ident) return;
     let live = true;
     loadAirportInfo(ident)
+      .then((info) => withOfficialFrequencies(ident, info))
       .catch(() => null)
       .then((info) => {
         if (!live) return;

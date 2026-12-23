@@ -19,6 +19,7 @@ import {
   loadNotams,
   loadStationWeather,
   loadSupplement,
+  officialFrequencies,
   parseTaf,
   runwayWinds,
   visibilityWords,
@@ -32,6 +33,7 @@ import {
   type NotamsResult,
   type StationWeather,
   type Supplement,
+  type SupplementComms,
   type TafPeriod,
 } from './aviation';
 
@@ -242,21 +244,31 @@ export default function AirportPanel({
 function InfoTab({ info, supplement, onRetry }: { info: AirportInfo | null | undefined; supplement: Supplement | null | undefined; onRetry: () => void }) {
   const faa = supplement?.available ? supplement.airport : undefined;
   const s = faa?.services;
-  const freqs = info?.frequencies ?? [];
+  const comms = faa?.details?.comms;
+  // US frequencies come only from the FAA (the airport files leave them out), like the website.
+  const official = officialFrequencies(supplement);
+  const freqs = official ?? info?.frequencies ?? [];
   return (
     <>
       <H>Communications</H>
-      {info === undefined ? (
-        <Loading />
-      ) : freqs.length ? (
+      {freqs.length ? (
         freqs.map((f, i) => (
           <KV key={`${f.type}-${f.mhz}-${i}`} label={f.description && f.description !== f.type ? f.description : f.type}>
             <Text style={styles.mono}>{Number(f.mhz).toFixed(3)}</Text>
           </KV>
         ))
       ) : (
-        <Muted>{info === null ? 'Airport details are not available offline yet. Open this airport once with signal.' : 'No frequencies on file.'}</Muted>
+        info === undefined || supplement === undefined ? (
+          <Loading />
+        ) : supplement === null ? (
+          <Unavailable what="Frequencies" onRetry={onRetry} />
+        ) : (
+          <Muted>No frequencies on file.</Muted>
+        )
       )}
+      {!official && freqs.length > 0 && supplement !== undefined ? <Note>Frequencies are community data, not official.</Note> : null}
+      <FaaComms c={comms} />
+      <NearbyCenter list={comms?.nearby_center} />
 
       <H>Services (FAA Chart Supplement)</H>
       {supplement === undefined && <Loading />}
@@ -264,7 +276,7 @@ function InfoTab({ info, supplement, onRetry }: { info: AirportInfo | null | und
       {supplement && !faa && <Muted>{supplement.reason || 'Not in the FAA Chart Supplement (US airports only).'}</Muted>}
       {s && (
         <>
-          {s.fuel ? <KV label="Fuel">{s.fuel}</KV> : null}
+          {s.fuel?.length ? <KV label="Fuel">{s.fuel.join(', ')}</KV> : null}
           {s.attendance?.length ? <KV label="Attended">{s.attendance.map(attendanceWords).join('\n')}</KV> : null}
           {s.tower ? <KV label="Tower">{s.tower}</KV> : null}
           {s.lighting ? <KV label="Lighting">{s.lighting}</KV> : null}
@@ -274,7 +286,7 @@ function InfoTab({ info, supplement, onRetry }: { info: AirportInfo | null | und
           ) : null}
           {s.airframe_repair ? <KV label="Airframe repair">{s.airframe_repair}</KV> : null}
           {s.powerplant_repair ? <KV label="Powerplant repair">{s.powerplant_repair}</KV> : null}
-          {s.storage ? <KV label="Storage">{s.storage}</KV> : null}
+          {s.storage?.length ? <KV label="Storage">{s.storage.join(', ')}</KV> : null}
           {s.landing_fee ? <KV label="Landing fee">{s.landing_fee}</KV> : null}
           {s.customs ? <KV label="Customs">{s.customs}</KV> : null}
           {s.contacts?.map((c, i) => (
@@ -826,6 +838,44 @@ function Kpi({ label, value }: { label: string; value: string }) {
         {value}
       </Text>
     </View>
+  );
+}
+
+/** FAA communications next to the frequency list: tower hours, ATIS and weather phones, approach, Center, FSS. */
+function FaaComms({ c }: { c: SupplementComms | null | undefined }) {
+  if (!c) return null;
+  const hours = (h?: string | null) => (h === '24' ? '24 hours' : h);
+  const t = c.tower;
+  const rows: [string, string | null | undefined][] = [
+    ['Tower', t && [[t.call, t.type && t.type !== 'ATCT' ? `(${t.type})` : null].filter(Boolean).join(' '), hours(t.hours)].filter(Boolean).join(', ')],
+    ...(c.atis ?? []).map((a): [string, string] => [`${a.name || 'ATIS'} info`, [hours(a.hours), a.phone].filter(Boolean).join(', ')]),
+    ...(c.awos ?? []).map((w): [string, string] => [w.type || 'Weather', [w.phone, w.phone2].filter(Boolean).join(', ') || 'No phone']),
+    ['Approach', c.approach && `${c.approach.call}${c.approach.provider ? ` (${c.approach.provider})` : ''}${c.approach.hours ? `, ${hours(c.approach.hours)}` : ''}`],
+    ['Departure', c.departure],
+    ['Center', c.artcc],
+    ['Flight service', c.fss && [[c.fss.id, c.fss.name].filter(Boolean).join(' '), c.fss.phone].filter(Boolean).join(', ')],
+    ['NOTAM file', c.notam_id],
+  ];
+  return (
+    <>
+      {rows.map(([label, value], i) => (value ? <KV key={i} label={label}>{value}</KV> : null))}
+    </>
+  );
+}
+
+/** Center outlets near the field, apart from the airport's own frequencies. */
+function NearbyCenter({ list }: { list: SupplementComms['nearby_center'] }) {
+  if (!list?.length) return null;
+  return (
+    <>
+      <H>Nearby Center</H>
+      {list.map((s, i) => (
+        <KV key={`${s.name}-${i}`} label={`${s.center}\n${s.name} outlet, ${s.direction === 'On field' ? 'on field' : `${s.distance_nm} nm ${s.direction}`}`}>
+          {s.frequencies.map((f) => `${Number(f.mhz).toFixed(3)}${f.band ? ` ${f.band}` : ''}`).join('\n')}
+        </KV>
+      ))}
+      <Note>Center frequencies near this airport, not its own. Use the one ATC assigns.</Note>
+    </>
   );
 }
 
