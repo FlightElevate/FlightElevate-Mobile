@@ -37,6 +37,8 @@ export type User = {
   organization_id: number | null;
   organization?: { id: number; name: string } | null;
   roles?: string[];
+  /** Effective permissions at the current school, e.g. 'edit aircraft' (set on the website's Roles screen). */
+  permissions?: string[];
   can_use_map?: boolean;
   personal_plan?: PlanSummary;
 };

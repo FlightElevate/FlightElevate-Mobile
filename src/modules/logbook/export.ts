@@ -11,7 +11,7 @@ import type { LogbookEntry } from './types';
  * The file opens in the phone's share sheet: save to Files, AirDrop, email, print.
  * Unconfirmed imported drafts are left out, like the totals: they aren't part of the logbook yet.
  */
-/** title: CSV header (same as the website). short: PDF header. part: which PDF part (1, 2, or both). */
+/** title: full column name. short: PDF header. part: which PDF part (1, 2, or both). */
 type Col = {
   title: string;
   short: string;
@@ -24,7 +24,7 @@ const f = (e: LogbookEntry, key: string) => (e as unknown as Record<string, unkn
 const hrs = (key: string) => (e: LogbookEntry) => hours(f(e, key) as number | string | null).toFixed(1);
 const cnt = (key: string) => (e: LogbookEntry) => Number(f(e, key) ?? 0) || 0;
 
-/** Same columns, in the same order, as the website's logbook export. */
+/** The PDF's columns. The CSV has its own list (toCsv), kept the same as the website's. */
 const COLUMNS: Col[] = [
   { title: 'Date', short: 'Date', part: 'both', value: (e) => e.flight_date },
   { title: 'Aircraft model', short: 'Model', part: 1, value: (e) => e.aircraft_model ?? '' },
@@ -77,26 +77,69 @@ function sortedEntries(entries: LogbookEntry[]) {
   return [...entries].sort((a, b) => String(a.flight_date).localeCompare(String(b.flight_date)));
 }
 
-function totals(entries: LogbookEntry[]): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const c of COLUMNS) {
-    if (!c.total) continue;
-    const sum = entries.reduce((acc, e) => acc + Number(c.value(e) || 0), 0);
-    out[c.title] = c.total === 'count' ? String(Math.round(sum)) : sum.toFixed(1);
-  }
-  return out;
-}
-
-const csvCell = (v: string | number) => {
-  const s = String(v ?? '');
-  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+/** One CSV cell, quoted only when needed (same rule as the website). */
+const csvCell = (v: unknown) => {
+  const s = v == null ? '' : String(v);
+  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
 
+/** The website's CSV file format: UTF-8 BOM (Excel), CRLF line endings. */
+export const csvText = (rows: unknown[][]) => '\uFEFF' + rows.map((r) => r.map(csvCell).join(',')).join('\r\n');
+
+/** The website's CSV columns, in its order (Logbook.jsx buildCsvFromListData). Hours are plain numbers. */
+const CSV_HOURS_1: [title: string, key: string][] = [
+  ['Total Flight Time', 'total_hours'],
+  ['Airplane Single Engine Land', 'asel_hours'],
+  ['Airplane Single Engine Sea', 'ases_hours'],
+  ['Airplane Multi Engine Land', 'amel_hours'],
+  ['Rotorcraft Helicopter', 'helicopter_hours'],
+  ['Turbine', 'turbine_hours'],
+  ['Airplane Multi Engine Sea', 'ames_hours'],
+  ['Tailwheel', 'tailwheel_hours'],
+  ['Glider', 'glider_hours'],
+  ['Night', 'night_hours'],
+  ['Actual Instrument', 'actual_instrument_hours'],
+  ['Simulated Instrument', 'simulated_instrument_hours'],
+  ['Flight Simulator', 'flight_simulator_hours'],
+  ['Cross Country', 'cross_country_hours'],
+  ['Solo', 'solo_hours'],
+  ['Pilot in Command', 'pic_hours'],
+  ['Second in Command', 'sic_hours'],
+  ['Dual Received', 'dual_hours'],
+  ['Dual Given', 'dual_given_hours'],
+];
+
+/** The same file the website exports for a pilot's own logbook, newest flight first. */
 export function toCsv(entries: LogbookEntry[]): string {
-  const rows = sortedEntries(entries).map((e) => COLUMNS.map((c) => csvCell(c.value(e))).join(','));
-  const t = totals(entries);
-  const totalRow = COLUMNS.map((c, i) => (i === 0 ? 'TOTAL' : (t[c.title] ?? ''))).join(',');
-  return [COLUMNS.map((c) => c.title).join(','), ...rows, totalRow].join('\n') + '\n';
+  const header = [
+    'Date', 'Aircraft model', 'Aircraft Make', 'Aircraft Ident', 'From', 'To', 'Via',
+    ...CSV_HOURS_1.map(([title]) => title),
+    'No. of Approaches', 'Approach Types',
+    'Takeoffs (Day)', 'Takeoffs (Night)', 'Landings (Day)', 'Landings (Night)',
+    'Remarks',
+  ];
+  const rows = sortedEntries(entries).reverse().map((e) => {
+    const types = f(e, 'approach_type');
+    const date = String(e.flight_date ?? '').slice(0, 10);
+    return [
+      date ? `\t${date}` : '', // the tab keeps Excel from turning the date into its own format
+      e.aircraft_model ?? f(e, 'aircraft') ?? '',
+      e.aircraft_make ?? '',
+      e.aircraft_registration ?? '',
+      e.route_from ?? '',
+      e.route_to ?? '',
+      e.route_via ?? '',
+      ...CSV_HOURS_1.map(([, key]) => hours(f(e, key) as number | string | null)),
+      f(e, 'approach_count') ?? 0,
+      Array.isArray(types) ? types.join(',') : (types ?? ''),
+      f(e, 'takeoffs_day') ?? 0,
+      f(e, 'takeoffs_night') ?? 0,
+      f(e, 'landings_day') ?? 0,
+      f(e, 'landings_night') ?? 0,
+      String(e.notes ?? f(e, 'summary') ?? '').replace(/\n/g, ' '),
+    ];
+  });
+  return csvText([header, ...rows]);
 }
 
 const esc = (v: string | number) =>
@@ -240,11 +283,11 @@ ${sides.join('\n')}
 </body></html>`;
 }
 
-async function share(file: File, mimeType: string, UTI: string) {
+async function share(file: File, mimeType: string, UTI: string, dialogTitle = 'Export logbook') {
   // Never hand over an empty or unfinished file.
   if (!file.exists || file.size === 0) throw new Error('The export file could not be created. Please try again.');
   if (!(await Sharing.isAvailableAsync())) throw new Error('Sharing is not available on this device.');
-  await Sharing.shareAsync(file.uri, { mimeType, UTI, dialogTitle: 'Export logbook' });
+  await Sharing.shareAsync(file.uri, { mimeType, UTI, dialogTitle });
 }
 
 /** A fresh file in the phone's cache with a readable name. */
@@ -254,13 +297,16 @@ function freshFile(name: string): File {
   return file;
 }
 
-export async function exportCsv(): Promise<void> {
-  const entries = confirmedOnly(await cachedEntries());
-  const file = freshFile(`FlightElevate-logbook-${stamp()}.csv`);
+/** Writes a CSV file completely, then opens the share sheet. `csv` comes from csvText. */
+export async function shareCsv(name: string, csv: string, dialogTitle: string): Promise<void> {
+  const file = freshFile(name);
   file.create();
-  // Written completely before sharing. The BOM makes Excel read the text as UTF-8.
-  file.writeSync('\uFEFF' + toCsv(entries));
-  await share(file, 'text/csv', 'public.comma-separated-values-text');
+  file.writeSync(csv);
+  await share(file, 'text/csv', 'public.comma-separated-values-text', dialogTitle);
+}
+
+export async function exportCsv(): Promise<void> {
+  await shareCsv(`logbook_${stamp()}.csv`, toCsv(confirmedOnly(await cachedEntries())), 'Export logbook');
 }
 
 export async function exportPdf(pilotName: string, styleId: LogbookStyleId = 'flightelevate'): Promise<void> {

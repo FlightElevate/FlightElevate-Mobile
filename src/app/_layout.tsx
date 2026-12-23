@@ -53,9 +53,13 @@ function RootStack() {
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="log-flight" options={{ presentation: 'modal', headerShown: true, title: 'Log a flight', headerLeft: cancel }} />
         <Stack.Screen name="aircraft-edit" options={{ presentation: 'modal', headerShown: true, title: 'Aircraft', headerLeft: cancel }} />
+        <Stack.Screen name="aircraft-detail" options={{ headerShown: true, title: 'Aircraft', headerBackTitle: 'Aircraft' }} />
+        <Stack.Screen name="school-aircraft-edit" options={{ presentation: 'modal', headerShown: true, title: 'Edit aircraft', headerLeft: cancel }} />
+        <Stack.Screen name="logbook-import" options={{ presentation: 'modal', headerShown: true, title: 'Import logbook', headerLeft: close }} />
         <Stack.Screen name="plans" options={{ presentation: 'modal', headerShown: true, title: 'Plans', headerLeft: close }} />
         <Stack.Screen name="settings" options={{ presentation: 'modal', headerShown: true, title: 'Settings', headerLeft: close }} />
         <Stack.Screen name="endorsements" options={{ headerShown: true, title: 'Endorsements' }} />
+        <Stack.Screen name="endorsement-new" options={{ presentation: 'modal', headerShown: true, title: 'Endorsement', headerLeft: cancel }} />
         <Stack.Screen name="endorsement" options={{ headerShown: true, title: 'Endorsement' }} />
       </Stack.Protected>
     </Stack>

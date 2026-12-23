@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useColors } from './colors';
@@ -19,6 +19,7 @@ export function SelectField({
   placeholder = 'Choose…',
   noneLabel,
   emptyText,
+  searchPlaceholder,
 }: {
   label: string;
   value: string | null;
@@ -29,17 +30,26 @@ export function SelectField({
   noneLabel?: string;
   /** Shown in the sheet when there are no options at all. */
   emptyText?: string;
+  /** Set for long lists: shows a search box above the options. */
+  searchPlaceholder?: string;
 }) {
   const c = useColors();
   const { bottom } = useSafeAreaInsets();
   const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
 
   const all = groups.flatMap((g) => g.options.map((o) => ({ ...o, group: g.title })));
   const chosen = all.find((o) => o.value === value) ?? null;
 
+  const q = query.trim().toLowerCase();
+  const shown = q
+    ? groups.map((g) => ({ ...g, options: g.options.filter((o) => `${g.title} ${o.label} ${o.detail ?? ''}`.toLowerCase().includes(q)) }))
+    : groups;
+
   const pick = (v: string | null) => {
     onChange(v);
     setOpen(false);
+    setQuery('');
   };
 
   return (
@@ -71,10 +81,23 @@ export function SelectField({
               <Text style={[styles.done, { color: c.accent }]}>Done</Text>
             </Pressable>
           </View>
-          <ScrollView contentContainerStyle={{ paddingBottom: 24 + bottom }}>
+          {searchPlaceholder ? (
+            <TextInput
+              value={query}
+              onChangeText={setQuery}
+              placeholder={searchPlaceholder}
+              accessibilityLabel={searchPlaceholder}
+              placeholderTextColor={c.muted}
+              autoCorrect={false}
+              clearButtonMode="while-editing"
+              style={[styles.search, { color: c.text, backgroundColor: c.card, borderColor: c.border }]}
+            />
+          ) : null}
+          <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={{ paddingBottom: 24 + bottom }}>
             {noneLabel ? <Row label={noneLabel} selected={value === null} onPress={() => pick(null)} /> : null}
             {all.length === 0 && emptyText ? <Text style={[styles.empty, { color: c.muted }]}>{emptyText}</Text> : null}
-            {groups
+            {q && shown.every((g) => g.options.length === 0) ? <Text style={[styles.empty, { color: c.muted }]}>No matches.</Text> : null}
+            {shown
               .filter((g) => g.options.length > 0)
               .map((g) => (
                 <View key={g.title}>
@@ -117,6 +140,7 @@ const styles = StyleSheet.create({
   chevron: { fontSize: 18 },
   sheetHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 16, borderBottomWidth: StyleSheet.hairlineWidth },
   sheetTitle: { fontSize: 18, fontWeight: '700' },
+  search: { minHeight: 48, borderRadius: 10, borderWidth: 1, paddingHorizontal: 12, fontSize: 17, margin: 12, marginBottom: 0 },
   done: { fontSize: 17, fontWeight: '600' },
   groupTitle: { fontSize: 12, fontWeight: '700', letterSpacing: 0.6, textTransform: 'uppercase', paddingHorizontal: 16, paddingTop: 18, paddingBottom: 6 },
   row: { minHeight: 56, paddingHorizontal: 16, paddingVertical: 10, flexDirection: 'row', alignItems: 'center', borderBottomWidth: StyleSheet.hairlineWidth },

@@ -78,11 +78,82 @@ export type PilotAircraftInput = Omit<PilotAircraft, 'id' | 'source' | 'has_weig
 /** A school (operator) aircraft, read-only in the app. Available while the pilot is in that school. */
 export type SchoolAircraft = {
   id: number;
+  /** The make, e.g. Cessna. */
   name: string;
   model: string | null;
   category: string | null;
   aircraft_class: string | null;
   registration: string | null;
   status?: string;
+  image?: string | null;
+  /** Meters come from the server as decimals in text ("1234.5"). */
+  current_hobbs?: string | number | null;
+  current_tach?: string | number | null;
+  current_tach_2?: string | number | null;
+  has_engine_2?: boolean;
+  total_hours?: string | number | null;
+  total_cycles?: number | null;
+  engine_1_cycles?: number | null;
+  engine_2_cycles?: number | null;
+  additional_attributes?: Record<string, unknown> | null;
+  default_location_id?: number | null;
+  calendar_location_ids?: number[] | null;
   organization?: { id: number; name: string } | null;
 };
+
+export type Squawk = { id: number; description: string | null; status: string | null };
+
+/** One aircraft from GET /aircraft/{id}: the list's fields plus its squawks. */
+export type SchoolAircraftDetail = SchoolAircraft & { squawks?: Squawk[] };
+
+/** What the app may change on a school aircraft (PUT /aircraft/{id}); only changed fields are sent. */
+export type SchoolAircraftChanges = Partial<
+  Pick<SchoolAircraft, 'name' | 'model' | 'category' | 'aircraft_class' | 'status' | 'has_engine_2' | 'total_cycles' | 'engine_1_cycles' | 'engine_2_cycles'>
+> & {
+  serial_number?: string;
+  current_hobbs?: number;
+  current_tach?: number;
+  current_tach_2?: number;
+  total_hours?: number;
+  additional_attributes?: Record<string, unknown> | null;
+  default_location_id?: number | null;
+  calendar_location_ids?: number[];
+  /** A picture by web address (the website's "Enter image URL"). */
+  image?: string;
+};
+
+export type SchoolLocation = { id: number; name: string };
+
+/** The website's rule (aircraftPermissions.js): admins, or a role with "edit aircraft". The server checks it again. */
+export function canEditSchoolAircraft(user: { roles?: string[]; permissions?: string[] } | null | undefined): boolean {
+  const roles = (user?.roles ?? []).map((r) => r.toLowerCase().replace(/[\s_-]+/g, ' '));
+  return roles.includes('admin') || roles.includes('super admin') || !!user?.permissions?.includes('edit aircraft');
+}
+
+/** Two engines, by the website's rule: marked so, or a multi-engine class. */
+export function isMultiEngine(a: { has_engine_2?: boolean; aircraft_class?: string | null } | null | undefined): boolean {
+  const cls = (a?.aircraft_class ?? '').trim().toUpperCase();
+  return !!a?.has_engine_2 || cls === 'AMEL' || cls === 'AMES' || cls.includes('MULTI');
+}
+
+/** Status as the website words it. */
+export function statusLabel(status: string | null | undefined): string {
+  switch (status) {
+    case 'in_service':
+      return 'In service';
+    case 'maintenance':
+      return 'Maintenance';
+    case 'not_in_service':
+      return 'Not in service';
+    case 'retired':
+      return 'Retired';
+    default:
+      return status ?? '';
+  }
+}
+
+/** "1234.5 hrs", or a dash when the school hasn't entered it. */
+export function meter(v: string | number | null | undefined, digits = 1): string {
+  const n = typeof v === 'string' ? parseFloat(v) : v;
+  return n == null || !Number.isFinite(n) ? '--' : `${n.toFixed(digits)} hrs`;
+}

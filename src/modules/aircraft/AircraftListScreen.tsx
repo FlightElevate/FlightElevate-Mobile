@@ -6,13 +6,13 @@ import { useAuth } from '@/modules/auth/AuthContext';
 import { Banner, Body, Button, Card, Heading, Screen, SettingsButton, Title } from '@/modules/ui';
 
 import { aircraftLabel, listMyAircraft, listSchoolAircraft } from './api';
-import type { PilotAircraft, SchoolAircraft } from './types';
+import { meter, statusLabel, type PilotAircraft, type SchoolAircraft } from './types';
 
 export default function AircraftListScreen() {
   const router = useRouter();
   const { user } = useAuth();
   const [mine, setMine] = useState<PilotAircraft[]>([]);
-  const [school, setSchool] = useState<SchoolAircraft[]>([]);
+  const [school, setSchool] = useState<SchoolAircraft[] | null>(null);
   const [offline, setOffline] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -65,14 +65,21 @@ export default function AircraftListScreen() {
       {user?.organization_id ? (
         <>
           <Heading>{user.organization?.name ?? 'School'} fleet</Heading>
-          {school.length === 0 ? (
+          {!school ? (
+            <Body muted>Loading…</Body>
+          ) : school.length === 0 ? (
             <Body muted>No school aircraft available.</Body>
           ) : (
             school.map((a) => (
-              <Card key={a.id}>
-                <Body style={{ fontWeight: '700' }}>{aircraftLabel(a)}</Body>
-                <Body muted>Managed by your school</Body>
-              </Card>
+              <Pressable
+                key={a.id}
+                accessibilityRole="button"
+                onPress={() => router.push({ pathname: '/aircraft-detail', params: { id: String(a.id) } })}>
+                <Card>
+                  <Body style={{ fontWeight: '700' }}>{aircraftLabel(a)}</Body>
+                  <Body muted>{[statusLabel(a.status), `Hobbs ${meter(a.current_hobbs)}`].filter(Boolean).join(' · ')}</Body>
+                </Card>
+              </Pressable>
             ))
           )}
         </>

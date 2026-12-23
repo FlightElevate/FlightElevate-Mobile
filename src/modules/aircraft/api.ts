@@ -1,7 +1,9 @@
-import { api } from '@/modules/core/api';
+import { File } from 'expo-file-system';
+
+import { api, ApiError } from '@/modules/core/api';
 import { readJson, writeJson } from '@/modules/core/storage';
 
-import type { PilotAircraft, PilotAircraftInput, SchoolAircraft } from './types';
+import type { PilotAircraft, PilotAircraftInput, SchoolAircraft, SchoolAircraftChanges, SchoolAircraftDetail, SchoolLocation } from './types';
 
 const MINE_KEY = 'fe_aircraft_cache';
 const SCHOOL_KEY = 'fe_school_aircraft_cache';
@@ -47,8 +49,46 @@ export async function listSchoolAircraft(hasSchool: boolean): Promise<SchoolAirc
     await writeJson(SCHOOL_KEY, items);
     return items;
   } catch (e) {
+    // The school took away "view aircraft": the phone's copy goes too.
+    if (e instanceof ApiError && e.status === 403) {
+      await writeJson(SCHOOL_KEY, []);
+      return [];
+    }
     return readJson<SchoolAircraft[]>(SCHOOL_KEY, []);
   }
+}
+
+/** The phone's copy of one school aircraft (from the last fleet list). Works offline. */
+export async function cachedSchoolAircraft(id: number): Promise<SchoolAircraft | null> {
+  return (await readJson<SchoolAircraft[]>(SCHOOL_KEY, [])).find((a) => a.id === id) ?? null;
+}
+
+/** One school aircraft with its squawks, straight from the server. */
+export async function fetchSchoolAircraft(id: number): Promise<SchoolAircraftDetail> {
+  const { data } = await api<SchoolAircraftDetail>(`/aircraft/${id}`);
+  return data;
+}
+
+/** Saves changes to a school aircraft. Needs "edit aircraft" at the school; the server checks it. */
+export async function updateSchoolAircraft(id: number, changes: SchoolAircraftChanges): Promise<void> {
+  await api(`/aircraft/${id}`, { method: 'PUT', body: changes });
+}
+
+/** The server's limit for an aircraft picture (JPEG, PNG or GIF). */
+export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+
+/** Replaces the picture. A form can only be read by the server in a POST, so PUT goes in _method (like the website). */
+export async function uploadSchoolAircraftImage(id: number, uri: string): Promise<void> {
+  const form = new FormData();
+  form.append('_method', 'PUT');
+  form.append('image_file', new File(uri) as unknown as Blob);
+  await api(`/aircraft/${id}`, { method: 'POST', body: form, timeoutMs: 60000 });
+}
+
+/** The school's locations this user may pick from. */
+export async function listLocations(): Promise<SchoolLocation[]> {
+  const { data } = await api<SchoolLocation[]>('/locations');
+  return Array.isArray(data) ? data : [];
 }
 
 export function aircraftLabel(a: { registration?: string | null; make?: string | null; model?: string | null; name?: string }): string {

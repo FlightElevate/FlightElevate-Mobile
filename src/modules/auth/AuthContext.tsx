@@ -19,7 +19,7 @@ type AuthValue = {
 
 const USER_KEY = 'fe_user';
 /** Everything the app keeps on the device for the signed-in pilot; cleared on sign-out. */
-export const USER_DATA_KEYS = [USER_KEY, 'fe_logbook_cache', 'fe_logbook_synced_at', 'fe_logbook_queue', 'fe_aircraft_cache', 'fe_school_aircraft_cache', 'fe_endorsements_cache', 'fe_endorsements_synced_at', 'fe_totals_cache'];
+export const USER_DATA_KEYS = [USER_KEY, 'fe_logbook_cache', 'fe_logbook_synced_at', 'fe_logbook_queue', 'fe_aircraft_cache', 'fe_school_aircraft_cache', 'fe_endorsements_cache', 'fe_endorsements_synced_at', 'fe_endorsements_given_cache', 'fe_endorsements_given_synced_at', 'fe_endorsements_requests_cache', 'fe_endorsements_requests_synced_at', 'fe_endorsement_cert', 'fe_totals_cache'];
 
 const AuthContext = createContext<AuthValue | null>(null);
 

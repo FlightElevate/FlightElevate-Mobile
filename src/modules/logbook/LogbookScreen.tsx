@@ -1,6 +1,6 @@
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { SymbolView } from 'expo-symbols';
+import { SymbolView, type SymbolViewProps } from 'expo-symbols';
 import { ActivityIndicator, Alert, Platform, Pressable, RefreshControl, Text } from 'react-native';
 
 import { useAuth } from '@/modules/auth/AuthContext';
@@ -102,7 +102,11 @@ export default function LogbookScreen() {
     }
   };
 
-  const chooseExport = () =>
+  const chooseExport = () => {
+    if (flights.length === 0) {
+      Alert.alert('Nothing to export yet', 'Log or import a flight first. Then you can export your logbook as a PDF or a spreadsheet.');
+      return;
+    }
     Alert.alert(
       'Export logbook',
       `Made from the logbook saved on this phone, so it works offline.${drafts.length > 0 ? ' Imported drafts are left out until you confirm them.' : ''}`,
@@ -112,6 +116,7 @@ export default function LogbookScreen() {
         { text: 'Cancel', style: 'cancel' },
       ],
     );
+  };
 
   // Imported drafts are listed for review but don't count until confirmed (same as the website).
   const drafts = entries.filter(isImportDraft);
@@ -187,24 +192,10 @@ export default function LogbookScreen() {
       <Title
         right={
           <Row style={{ gap: 4, flexWrap: 'nowrap' }}>
-            {/* Export is occasional, so it lives up here as the standard share button, not in the bottom actions. */}
-            {flights.length > 0 ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Export logbook"
-                hitSlop={12}
-                onPress={chooseExport}
-                disabled={exporting !== null}
-                style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1, padding: 6 })}>
-                {exporting !== null ? (
-                  <ActivityIndicator color={c.muted} />
-                ) : Platform.OS === 'ios' ? (
-                  <SymbolView name="square.and.arrow.up" size={24} tintColor={c.muted} />
-                ) : (
-                  <Text style={{ fontSize: 15, fontWeight: '600', color: c.accent }}>Export</Text>
-                )}
-              </Pressable>
-            ) : null}
+            {/* Import and export are occasional, so they live up here, not in the bottom actions.
+                Always shown, also with an empty logbook, so they can be found. */}
+            <HeaderIcon label="Import logbook" text="Import" symbol="square.and.arrow.down" onPress={() => router.push('/logbook-import')} />
+            <HeaderIcon label="Export logbook" text="Export" symbol="square.and.arrow.up" onPress={chooseExport} busy={exporting !== null} />
             <SettingsButton />
           </Row>
         }>
@@ -244,7 +235,7 @@ export default function LogbookScreen() {
         <>
           <Heading>Imported drafts to review ({drafts.length})</Heading>
           <Body muted>
-            Imported on the website. They don't count in your totals or exports until you confirm them. Tap a draft to
+            They don't count in your totals or exports until you confirm them. Tap a draft to
             check or fix it.{!online ? ' Connect to the internet to confirm.' : ''}
           </Body>
           {drafts.length > DRAFTS_SHOWN ? (
@@ -283,7 +274,16 @@ export default function LogbookScreen() {
       <Heading>
         {flights.length} flights · {total.toFixed(1)} hrs
       </Heading>
-      {flights.length === 0 ? <Body muted>No entries yet.</Body> : null}
+      {flights.length === 0 ? (
+        <Card>
+          <Body style={{ fontWeight: '700' }}>No flights yet</Body>
+          <Body muted>Add a flight by hand, or bring your logbook over from ForeFlight, LogTen, MyFlightbook or a spreadsheet.</Body>
+          <Row>
+            <Button size="small" title="Log a flight" onPress={() => router.push('/log-flight')} disabled={blocked} />
+            <Button size="small" title="Import logbook" variant="secondary" onPress={() => router.push('/logbook-import')} />
+          </Row>
+        </Card>
+      ) : null}
       {flights.length > SHOWN ? <Body muted>Showing your latest {SHOWN}. All {flights.length} are saved on this phone.</Body> : null}
       {flights.slice(0, SHOWN).map((e) => (
         <Pressable key={e.id} onPress={() => open(e)}>
@@ -294,6 +294,28 @@ export default function LogbookScreen() {
       ))}
 
     </Screen>
+  );
+}
+
+/** A button at the top right, next to the Settings gear. Android has no SF Symbols, so it shows the word. */
+function HeaderIcon({ label, text, symbol, onPress, busy }: { label: string; text: string; symbol: SymbolViewProps['name']; onPress: () => void; busy?: boolean }) {
+  const c = useColors();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      hitSlop={{ top: 12, bottom: 12, left: 4, right: 4 }}
+      onPress={onPress}
+      disabled={busy}
+      style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1, padding: 6 })}>
+      {busy ? (
+        <ActivityIndicator color={c.muted} />
+      ) : Platform.OS === 'ios' ? (
+        <SymbolView name={symbol} size={24} tintColor={c.muted} />
+      ) : (
+        <Text style={{ fontSize: 15, fontWeight: '600', color: c.accent }}>{text}</Text>
+      )}
+    </Pressable>
   );
 }
 

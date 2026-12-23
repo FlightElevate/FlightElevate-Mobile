@@ -4,8 +4,8 @@ import { readJson, writeJson } from '@/modules/core/storage';
 import type { ImportWarning, LogbookEntry } from './types';
 
 /**
- * Flights imported on the website (CSV from another app, or photos of a paper logbook) arrive as
- * drafts. The phone can't import, but the pilot can review drafts here: they are labelled, left out
+ * Imported flights (a file from another app, here or on the website, or photos of a paper logbook on
+ * the website) arrive as drafts. The pilot reviews them here: they are labelled, left out
  * of totals and exports, and confirmed (or a possible duplicate resolved) one at a time.
  * Same rules as the backend: a draft only counts once confirmed.
  */

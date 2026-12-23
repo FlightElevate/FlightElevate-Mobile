@@ -63,7 +63,9 @@ export async function api<T>(path: string, options: Options = {}): Promise<{ dat
   const { method = 'GET', body, auth = true, timeoutMs = DEFAULT_TIMEOUT_MS } = options;
   // X-Client-Platform: the backend uses it for the iOS-only checkout switch (PILOT_CHECKOUT_IOS).
   const headers: Record<string, string> = { Accept: 'application/json', 'X-Client-Platform': Platform.OS };
-  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  // File uploads: fetch sets the multipart Content-Type itself (it carries the boundary).
+  const isForm = body instanceof FormData;
+  if (body !== undefined && !isForm) headers['Content-Type'] = 'application/json';
   if (auth) {
     const token = await getToken();
     if (token) headers.Authorization = `Bearer ${token}`;
@@ -80,7 +82,7 @@ export async function api<T>(path: string, options: Options = {}): Promise<{ dat
       res = await fetch(`${API_URL}${path}`, {
         method,
         headers,
-        body: body !== undefined ? JSON.stringify(body) : undefined,
+        body: isForm ? body : body !== undefined ? JSON.stringify(body) : undefined,
         signal: controller.signal,
       });
     } catch {
