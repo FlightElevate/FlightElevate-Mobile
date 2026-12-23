@@ -254,7 +254,9 @@ export default function SchoolAircraftFormScreen() {
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={60}>
       <Screen edgeToEdge actions={<Button title="Save" onPress={save} loading={saving} />}>
         {photo || extras.image ? (
-          <Image source={{ uri: photo ?? extras.image }} style={[styles.photo, { backgroundColor: c.chip }]} contentFit="cover" accessibilityLabel="Aircraft photo" />
+          <View style={styles.photoBox}>
+            <Image source={{ uri: photo ?? extras.image }} style={[styles.photo, { backgroundColor: c.chip }]} contentFit="cover" accessibilityLabel="Aircraft photo" />
+          </View>
         ) : null}
         <Row>
           <Button size="small" variant="secondary" title={photo || extras.image ? 'Change photo' : 'Add photo'} onPress={() => void choosePhoto()} />
@@ -370,6 +372,8 @@ export default function SchoolAircraftFormScreen() {
 }
 
 const styles = StyleSheet.create({
-  photo: { width: '100%', maxWidth: 480, aspectRatio: 16 / 10, borderRadius: 14 },
+  // The limit is on the box: on the photo itself it narrows the width but keeps the full-width height.
+  photoBox: { width: '100%', maxWidth: 480 },
+  photo: { width: '100%', aspectRatio: 16 / 10, borderRadius: 14 },
   remove: { minWidth: 36, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
 });
