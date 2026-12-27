@@ -7,6 +7,7 @@ import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, View
 
 import { loadAirportIndex } from '../aviation/airportSearch';
 import { withApproachPoints, withParsedRoute, type FlightPlanState, type PlanApproach } from './flightPlan';
+import { usDataOffNote } from '../countries';
 import { loadNavData } from './navData';
 import { COLORS, cardStyle, SectionTitle } from './PlannerBits';
 import { approachOptions, approachPoints, procedureOptions, runwaysOf, type AirportProcedures } from './procedures';
@@ -181,7 +182,7 @@ export default memo(function ProcedurePicker({ plan, onChange }: Props) {
             <Text style={s.note}>Loading SIDs, STARs and approaches…</Text>
           </View>
         ) : null}
-        {none ? <Text style={s.note}>No published procedures for these airports (FAA data covers US airports).</Text> : null}
+        {none ? <Text style={s.note}>{usDataOffNote() || 'No published procedures for these airports (FAA data covers US airports).'}</Text> : null}
 
         {dep ? (
           <View style={s.block}>

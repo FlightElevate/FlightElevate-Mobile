@@ -11,6 +11,7 @@ import { Directory, File, Paths } from 'expo-file-system';
 
 import { WEB_URL } from '@/config';
 
+import { hasCountry } from '../countries';
 import type { Waypoint } from './flightPlan';
 import { holdOf, legInfo, preLegOf, type PreLeg } from './legDetail';
 
@@ -106,7 +107,7 @@ const keysFor = (ident: string): string[] => {
 /** Procedures for an airport (KIND, IND, 3I4...), or null. */
 export async function loadProcedures(ident: string | null | undefined): Promise<AirportProcedures | null> {
   const id = String(ident || '').toUpperCase();
-  if (!/^[A-Z0-9]{3,4}$/.test(id)) return null;
+  if (!/^[A-Z0-9]{3,4}$/.test(id) || !hasCountry('US')) return null;
   for (const key of keysFor(id)) {
     const shard = await loadShard(key.slice(0, 2));
     if (shard[key]) return { ident: key, ...shard[key] };
@@ -117,7 +118,7 @@ export async function loadProcedures(ident: string | null | undefined): Promise<
 /** Same, only if its file is already loaded (the route parser is synchronous). */
 export function proceduresNow(ident: string | null | undefined): AirportProcedures | null {
   const id = String(ident || '').toUpperCase();
-  if (!id) return null;
+  if (!id || !hasCountry('US')) return null;
   for (const key of keysFor(id)) {
     const a = ready.get(key.slice(0, 2))?.[key];
     if (a) return { ident: key, ...a };

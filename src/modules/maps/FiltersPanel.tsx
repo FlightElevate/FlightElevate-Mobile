@@ -2,7 +2,8 @@ import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-nat
 
 import type { AviationStatus } from './aviationData';
 import ChartSwitch from './ChartSwitch';
-import { AVIATION_ROWS, FILTER_ROWS, SECTIONAL_OPACITIES, WEATHER_ROWS, type Filters } from './mapFilters';
+import { countriesText, hasCountry } from './countries';
+import { AVIATION_ROWS, FILTER_ROWS, filterOff, SECTIONAL_OPACITIES, WEATHER_ROWS, type Filters } from './mapFilters';
 
 function offlineText({ savedAt, updating, offline }: AviationStatus): string {
   if (updating) return savedAt ? 'Updating saved aviation data…' : 'Saving aviation data for offline use…';
@@ -34,16 +35,22 @@ export default function FiltersPanel({ aviationStatus, hasDownloads, filters, on
       </View>
 
       <ScrollView contentContainerStyle={styles.content}>
-        <Text style={styles.section}>CHART</Text>
-        <View style={styles.chartRow}>
-          <ChartSwitch filters={filters} onChange={onChange} compact />
-        </View>
+        {hasCountry('US') ? (
+          <>
+            <Text style={styles.section}>CHART</Text>
+            <View style={styles.chartRow}>
+              <ChartSwitch filters={filters} onChange={onChange} compact />
+            </View>
+          </>
+        ) : (
+          <Text style={[styles.note, styles.countryNote]}>Your map data covers {countriesText()}. The grey layers are United States data.</Text>
+        )}
 
         <Text style={styles.section}>AVIATION</Text>
         {AVIATION_ROWS.map(({ key, label }) => (
           <View key={key} style={styles.row}>
-            <Text style={styles.label}>{label}</Text>
-            <Switch value={filters[key]} onValueChange={(on) => onChange({ [key]: on })} />
+            <Text style={[styles.label, filterOff(key) && styles.off]}>{label}</Text>
+            <Switch value={filters[key] && !filterOff(key)} disabled={filterOff(key)} onValueChange={(on) => onChange({ [key]: on })} />
           </View>
         ))}
         <Text style={styles.note}>{offlineText(aviationStatus)}</Text>
@@ -61,11 +68,11 @@ export default function FiltersPanel({ aviationStatus, hasDownloads, filters, on
         {FILTER_ROWS.map(({ key, label }) => (
           <View key={key}>
             <View style={styles.row}>
-              <Text style={styles.label}>{label}</Text>
-              <Switch value={filters[key]} onValueChange={(on) => onChange({ [key]: on })} />
+              <Text style={[styles.label, filterOff(key) && styles.off]}>{label}</Text>
+              <Switch value={filters[key] && !filterOff(key)} disabled={filterOff(key)} onValueChange={(on) => onChange({ [key]: on })} />
             </View>
 
-            {key === 'sectional' && filters.sectional && (
+            {key === 'sectional' && filters.sectional && !filterOff(key) && (
               <View style={styles.opacityRow}>
                 <Text style={styles.muted}>Opacity</Text>
                 <View style={styles.segments}>
@@ -147,6 +154,8 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   label: { fontSize: 15, color: '#1a1f26', flexShrink: 1, paddingRight: 12 },
+  off: { color: '#9aa3af' },
+  countryNote: { paddingBottom: 14 },
   muted: { fontSize: 14, color: '#5b6573' },
   note: { fontSize: 13, color: '#5b6573', paddingTop: 2 },
   opacityRow: {

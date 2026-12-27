@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useEffect, useState } from 'react';
 
+import { hasCountry } from './countries';
 import { BASEMAP_LAYERS } from './mapStyle';
 
 /**
@@ -96,6 +97,17 @@ export const CHART_PRESETS: { key: ChartKey; label: string; set: Partial<Record<
     set: { airports: true, airspace: false, sua: true, navaids: true, airwaysLow: false, airwaysHigh: true, fixes: true, airfields: false, roads: false, places: true, water: true, landcover: false, buildings: false, boundaries: true },
   },
 ];
+
+/** Layers that are all FAA data: off, and greyed out in the panel, without US map data. */
+const US_FILTERS: FilterKey[] = ['airspace', 'sua', 'airwaysLow', 'airwaysHigh', 'fixes', 'sectional'];
+export const filterOff = (key: FilterKey) => US_FILTERS.includes(key) && !hasCountry('US');
+
+/** What the map draws: the pilot's choices (kept as they are) less the layers they have no data for. */
+export function drawnFilters(filters: Filters): Filters {
+  if (hasCountry('US')) return filters;
+  const off = Object.fromEntries(US_FILTERS.map((k) => [k, false]));
+  return { ...filters, ...off, chart: 'vfr' };
+}
 
 /** The filter change for picking a chart preset. */
 export function chartChange(filters: Filters, key: ChartKey): Partial<Filters> {

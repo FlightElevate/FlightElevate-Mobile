@@ -7,6 +7,7 @@ import { Directory, File, Paths } from 'expo-file-system';
 
 import { WEB_URL } from '@/config';
 
+import { hasCountry } from '../countries';
 import { prefRouteFromRow, type PrefRoute } from './recommend';
 
 type Shard = Record<string, string[][]>;
@@ -75,6 +76,7 @@ const faaId = (ident: string) => (/^[KP][A-Z0-9]{3}$/.test(ident) ? ident.slice(
 
 /** Preferred routes from one airport to another (empty when there are none, or the file can't be had). */
 export async function loadPrefRoutes(from: string | null | undefined, to: string | null | undefined): Promise<PrefRoute[]> {
+  if (!hasCountry('US')) return [];
   const a = String(from || '').toUpperCase();
   const b = String(to || '').toUpperCase();
   if (!/^[A-Z0-9]{3,4}$/.test(a) || !/^[A-Z0-9]{3,4}$/.test(b)) return [];

@@ -40,5 +40,7 @@ export type User = {
   /** Effective permissions at the current school, e.g. 'edit aircraft' (set on the website's Roles screen). */
   permissions?: string[];
   can_use_map?: boolean;
+  /** Countries whose map data they see (ISO codes, Primary location's first). See maps/countries.ts. */
+  map_countries?: string[];
   personal_plan?: PlanSummary;
 };

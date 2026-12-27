@@ -2,6 +2,7 @@ import { Platform } from 'react-native';
 
 import { useAuth } from '@/modules/auth/AuthContext';
 import { Body, Card, Screen, SettingsButton, Title } from '@/modules/ui';
+import { useMapCountries } from './countries';
 import NativeMap from './NativeMap';
 
 /**
@@ -12,6 +13,8 @@ import NativeMap from './NativeMap';
  */
 export default function MapScreen() {
   const { user } = useAuth();
+  // Whose data to load: a different choice starts a new map, like the website.
+  const { key } = useMapCountries(user?.map_countries);
 
   if (!user?.can_use_map) {
     return (
@@ -34,5 +37,5 @@ export default function MapScreen() {
     );
   }
 
-  return <NativeMap />;
+  return key ? <NativeMap key={key} /> : null;
 }

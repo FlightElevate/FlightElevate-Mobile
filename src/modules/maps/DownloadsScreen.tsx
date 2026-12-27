@@ -18,6 +18,7 @@ import {
   type DetailLevel,
   type Region,
 } from './offlineRegions';
+import { usDataOffNote, useMapCountries } from './countries';
 import { chartUrlsInBbox, loadChartsIndex } from './aviation/charts';
 import { AVG_PLATE_BYTES, cancelPlates, downloadPlates, removePlates, usePlatePacks } from './aviation/platePacks';
 type Plates = ReturnType<typeof usePlatePacks>;
@@ -213,6 +214,7 @@ function usePlateCounts(regions: Region[]): Record<string, number> {
  */
 export default function DownloadsScreen() {
   const { user } = useAuth();
+  const usOff = usDataOffNote(useMapCountries(user?.map_countries).key ?? 'all');
   const downloads = useOfflineRegions();
   const plates = usePlatePacks();
   const { catalog, installed, error, loading, outdated, download } = downloads;
@@ -283,6 +285,7 @@ export default function DownloadsScreen() {
         )}
       </Card>
 
+      {usOff ? <Banner>{`${usOff} Sectional charts you download won’t show on the map until it is on.`}</Banner> : null}
       {error ? <Banner>{error}</Banner> : null}
       {plates.error ? <Banner>{plates.error}</Banner> : null}
 

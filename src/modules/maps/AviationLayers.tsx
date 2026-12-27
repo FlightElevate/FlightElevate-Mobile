@@ -2,6 +2,7 @@ import { memo } from 'react';
 import { GeoJSONSource, Layer } from '@maplibre/maplibre-react-native';
 
 import type { AviationUris } from './aviationData';
+import { navaidFilter } from './countries';
 
 // Same colours as the website's light map theme.
 const C = {
@@ -112,6 +113,7 @@ function fixFilter(low: boolean, high: boolean) {
  */
 export default memo(function AviationLayers({ data, ...show }: Props) {
   const { airspace, sua, navaids, airports } = data;
+  const shown = navaidFilter() as never;
 
   return (
     <>
@@ -228,6 +230,7 @@ export default memo(function AviationLayers({ data, ...show }: Props) {
             id="fe-navaids-point"
             type="circle"
             minzoom={6}
+            filter={shown}
             layout={{ visibility: vis(show.navaids) }}
             // Hollow rings (airports are solid dots), like the navaid symbols on sectionals.
             paint={{
@@ -241,6 +244,7 @@ export default memo(function AviationLayers({ data, ...show }: Props) {
             id="fe-navaids-label"
             type="symbol"
             minzoom={8}
+            filter={shown}
             layout={{ ...labelLayout(['get', 'ident'], 10), 'text-offset': [0, 1.1], visibility: vis(show.navaids) } as never}
             paint={labelPaint(C.vor)}
           />

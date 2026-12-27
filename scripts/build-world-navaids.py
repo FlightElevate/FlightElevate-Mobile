@@ -33,7 +33,7 @@ for r in csv.DictReader(open(sys.argv[1], encoding="utf-8")):
     lat, lon = float(r["latitude_deg"]), float(r["longitude_deg"])
     if abs(lat) > 90 or abs(lon) > 180 or (abs(lat) < 0.01 and abs(lon) < 0.01):
         continue
-    rows.append([r["ident"], r["name"].strip(), OA[r["type"]], round(lon, 4), round(lat, 4)])
+    rows.append([r["ident"], r["name"].strip(), OA[r["type"]], round(lon, 4), round(lat, 4), r["iso_country"]])
 
 best = {}
 for r in sorted(rows, key=lambda r: r[2]):
@@ -44,13 +44,13 @@ for r in sorted(rows, key=lambda r: r[2]):
 india = re.findall(r"^  (\[.*\]),$", open(sys.argv[2], encoding="utf-8").read(), re.M)
 for line in india:
     ident, name, lon, lat, var, _node = json.loads(line)
-    best.setdefault(ident, []).append([ident, name, KINDS.index("VOR/DME"), lon, lat, var])
+    best.setdefault(ident, []).append([ident, name, KINDS.index("VOR/DME"), lon, lat, "IN", var])
 
 out = sorted(r for kept in best.values() for r in kept)
 head = {
     "built": datetime.date.today().isoformat(),
     "source": "OurAirports (public domain). Indian VORs: positions © OpenStreetMap contributors, Open Database License (https://opendatacommons.org/licenses/odbl/). Not official.",
-    "row": "ident, name, kind (index in kinds), lon, lat, calculated variation (India only, east +)",
+    "row": "ident, name, kind (index in kinds), lon, lat, country (ISO), calculated variation (India only, east +)",
     "kinds": KINDS,
 }
 with open("src/modules/maps/aviation/world-navaids.json", "w", encoding="utf-8") as f:

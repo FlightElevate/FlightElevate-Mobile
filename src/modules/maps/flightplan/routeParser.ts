@@ -13,6 +13,7 @@
 import { distanceNm } from '../aviation/navMath';
 import type { IndexedAirport } from '../aviation/airportSearch';
 import { isUnofficial } from '../aviation/worldNavaids';
+import { countriesText } from '../countries';
 import type { Waypoint } from './flightPlan';
 import { plausible, tooFarNote } from './plausible';
 import { proceduresNow, resolveProcedureToken, type AirportProcedures } from './procedures';
@@ -29,6 +30,8 @@ export type NavData = {
   byPoint: Map<string, Waypoint>;
   /** Airway ident -> segments [start, end], each [lon, lat]. */
   airways: Map<string, [[number, number], [number, number]][]>;
+  /** Navaids of countries this person doesn't have on. */
+  hidden?: Map<string, { lon: number; lat: number; country: string }[]>;
 };
 
 export type TokenStatus = 'ok' | 'notfound' | 'soon' | 'warn' | 'airway-error';
@@ -122,6 +125,19 @@ function resolve(ident: string, ctx: ParseContext, near: Place | null, to: Place
   // An airport and the VOR on it: the VOR, as for US points.
   const slack = known.type === 'airport' ? SAME_PLACE_NM : 0;
   return via(unofficial) < via(known) + slack ? unofficial : known;
+}
+
+/**
+ * Country of a switched-off navaid that `ident` most likely means, when all we found is nothing or an
+ * airport by its short code that is clearly further out of the way.
+ */
+function switchedOff(ident: string, found: Waypoint | null, ctx: ParseContext, ends: { from: Place | null; to: Place | null; last: Place | null }): string | null {
+  if (found && (found.type !== 'airport' || found.ident === ident)) return null;
+  const { last, to } = ends;
+  const h = closest(ctx.nav?.hidden?.get(ident), last);
+  if (!h || !last || !plausible({ ...h, type: 'navaid', ident }, ends)) return null;
+  const via = (w: Place) => distanceNm(last.lon, last.lat, w.lon, w.lat) + (to ? distanceNm(w.lon, w.lat, to.lon, to.lat) : 0);
+  return !found || via(h) + 100 < via(found) ? h.country : null;
 }
 
 function coordinate(text: string): Waypoint | null {
@@ -248,12 +264,18 @@ export function parseRoute(text: string, ctx: ParseContext = {}): ParsedRoute {
       continue;
     }
     const w: Waypoint | null = resolve(t.text, ctx, last, to);
-    if (!w) {
+    const off = before ? switchedOff(t.text, w, ctx, { from, to, last: before }) : null;
+    if (off) {
       t.status = 'notfound';
-      t.note = AIRWAY_RE.test(t.text) && !ctx.nav ? 'Airways are still loading' : 'Not found';
+      t.note = `${t.text} is a navaid in ${off}, and that map data is off`;
       continue;
     }
-    if (before && w.type !== 'user' && !plausible(w, { from, to, last: before })) {
+    if (!w) {
+      t.status = 'notfound';
+      t.note = AIRWAY_RE.test(t.text) && !ctx.nav ? 'Airways are still loading' : countriesText() ? `Not found. Your map data covers ${countriesText()}` : 'Not found';
+      continue;
+    }
+    if (before && w.type !== 'user' && !plausible(w, { from, to, last: before }, t.text)) {
       t.status = 'notfound';
       t.note = tooFarNote(w, before);
       continue;

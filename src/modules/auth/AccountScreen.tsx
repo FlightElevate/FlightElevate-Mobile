@@ -1,4 +1,5 @@
 import { PlanCard } from '@/modules/billing/PlanCard';
+import MapDataCard from '@/modules/maps/MapDataCard';
 import { Body, Button, Card, Heading, Screen } from '@/modules/ui';
 
 import { useAuth } from './AuthContext';
@@ -15,6 +16,7 @@ export default function AccountScreen() {
       </Card>
       <Heading>Plan</Heading>
       {user?.personal_plan?.is_personal ? <PlanCard plan={user.personal_plan} /> : <Body muted>Covered by your school.</Body>}
+      {user?.can_use_map ? <MapDataCard /> : null}
     </Screen>
   );
 }

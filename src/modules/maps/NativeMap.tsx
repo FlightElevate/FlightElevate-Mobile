@@ -29,6 +29,7 @@ import { routeBounds, withWaypoints, type Waypoint, type WaypointType } from './
 import { nmPerPoint, placeFromMap } from './flightplan/mapEdit';
 import { usePlanModel } from './flightplan/planModel';
 import TodArcLayer from './flightplan/TodArcLayer';
+import { hasCountry } from './countries';
 import CompassButton, { type CompassHandle } from './CompassButton';
 import RouteDrawer from './flightplan/RouteDrawer';
 import ChartSwitch from './ChartSwitch';
@@ -37,7 +38,7 @@ import LiveLayers from './LiveLayers';
 import TfrPanel, { type TfrListItem } from './TfrPanel';
 import { useAviationData } from './aviationData';
 import FiltersPanel from './FiltersPanel';
-import { filterForLayer, FILTERABLE_LAYERS, useMapFilters } from './mapFilters';
+import { drawnFilters, filterForLayer, FILTERABLE_LAYERS, useMapFilters } from './mapFilters';
 import { BASEMAP_LAYERS, buildMapStyle, IFR_HIGH_SOURCE_ID, IFR_LOW_SOURCE_ID, OVERLAY_ANCHOR_ID, regionId, SECTIONAL_SOURCE_ID } from './mapStyle';
 import { useInstalledRegions } from './offlineRegions';
 
@@ -145,7 +146,9 @@ export default function NativeMap() {
   // landscape) iOS puts the tab bar down the right side and reports it as a right inset; the map
   // itself still runs under it, the panels and buttons stop at its edge.
   const width = winW - insets.left - insets.right;
-  const { filters, update, reset } = useMapFilters();
+  const { filters: picked, update, reset } = useMapFilters();
+  const filters = useMemo(() => drawnFilters(picked), [picked]);
+  const usData = hasCountry('US');
   const aviation = useAviationData();
   const installedById = useInstalledRegions();
   const online = useOnline();
@@ -787,7 +790,7 @@ export default function NativeMap() {
           // Offline (no IFR chart in downloaded regions) they stay, so IFR still shows the airways.
           airwaysLow={filters.airwaysLow && !ifrChartShown}
           airwaysHigh={filters.airwaysHigh && !ifrChartShown}
-          fixes={(filters.fixes && !ifrChartShown) || planning}
+          fixes={usData && ((filters.fixes && !ifrChartShown) || planning)}
         />
 
         {/* The planned route is always mounted; live weather and TFRs (added whenever their data
@@ -805,7 +808,7 @@ export default function NativeMap() {
         {useDownloaded && winW >= 700 ? downloadedBadge : null}
         <View style={styles.flex} />
         {/* VFR / IFR Low / IFR High one tap away where there is room (iPad, open Duo); on a phone it is in Layers. */}
-        {winW >= 700 ? <ChartSwitch filters={filters} onChange={update} /> : null}
+        {winW >= 700 && usData ? <ChartSwitch filters={filters} onChange={update} /> : null}
         <Pressable onPress={togglePlanning} style={[styles.chip, planning && styles.chipPlan]} accessibilityRole="button" accessibilityLabel="Flight plan">
           <Text style={[styles.chipText, planning && styles.chipTextOn]}>Plan</Text>
         </Pressable>
@@ -828,7 +831,7 @@ export default function NativeMap() {
       <View style={[styles.rail, { top: layout.railTop, left: layout.mapLeft }]}>
         <RailButton label="Layers" icon="≡" on={panelOpen} onPress={() => (setSearchOpen(null), setPanelOpen((o) => !o))} />
         <RailButton label="Radar" icon="◉" symbol="cloud.rain.fill" badge="play.fill" on={filters.radar} onPress={() => update({ radar: !filters.radar })} />
-        <RailButton label="Sectional" icon="▦" on={filters.sectional} onPress={() => update({ sectional: !filters.sectional })} />
+        {usData ? <RailButton label="Sectional" icon="▦" on={filters.sectional} onPress={() => update({ sectional: !filters.sectional })} /> : null}
         <View style={styles.railRule} />
         <RailButton label="Zoom in" icon="+" onPress={() => void zoomBy(1)} />
         <RailButton label="Zoom out" icon="−" onPress={() => void zoomBy(-1)} />
@@ -847,7 +850,7 @@ export default function NativeMap() {
           <FiltersPanel
             aviationStatus={aviation.status}
             hasDownloads={installed.length > 0}
-            filters={filters}
+            filters={picked}
             onChange={update}
             onReset={reset}
             onClose={() => setPanelOpen(false)}

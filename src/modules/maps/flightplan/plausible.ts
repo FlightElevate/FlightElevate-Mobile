@@ -13,14 +13,16 @@ const d = (a: Place, b: Place) => distanceNm(a.lon, a.lat, b.lon, b.lat);
 
 /**
  * Could `p` be on this route? from / to: the airports at its ends, last: the point before it (any
- * may be missing). A 4-letter airport code is unique, so it always passes. Generous on purpose: it
+ * may be missing). A 4-letter airport code is unique, so it always passes when that is what was typed
+ * (`typed`): MSR is also the short code of an airport in Turkey. Generous on purpose: it
  * only stops points a continent away, never a long leg or a round trip.
  */
-export function plausible(p: Place & { type: string; ident: string }, { from, to, last }: { from?: Place | null; to?: Place | null; last?: Place | null }): boolean {
+export function plausible(p: Place & { type: string; ident: string }, { from, to, last }: { from?: Place | null; to?: Place | null; last?: Place | null }, typed = p.ident): boolean {
   const airport = p.type === 'airport';
-  if (airport && /^[A-Z]{4}$/.test(p.ident)) return true;
+  const icao = airport && /^[A-Z]{4}$/.test(p.ident);
+  if (icao && typed === p.ident) return true;
   if (last && d(last, p) <= NEAR_LAST_NM) return true;
-  if (from && to) return d(from, p) + d(p, to) <= d(from, to) + (airport ? DETOUR_SHORT_NM : DETOUR_NM);
+  if (from && to) return d(from, p) + d(p, to) <= d(from, to) + (airport && !icao ? DETOUR_SHORT_NM : DETOUR_NM);
   const end = from || to || last;
   return !end || d(end, p) <= ONE_END_NM;
 }
