@@ -356,7 +356,7 @@ export default function SchoolAircraftFormScreen() {
         <Button size="small" variant="secondary" title="Add attribute" onPress={() => setExtra({ attributes: [...extras.attributes, { key: '', value: '' }] })} />
 
         <Field
-          label="Photo by web address (instead of a photo from this phone)"
+          label="Or use a photo web address"
           value={extras.image}
           onChangeText={(v) => setExtra({ image: v })}
           keyboardType="url"
