@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Alert, LogBox, PanResponder, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Alert, Linking, LogBox, PanResponder, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import {
   Camera,
   Layer,
@@ -12,10 +12,10 @@ import {
   type LayerProps,
   type MapRef,
 } from '@maplibre/maplibre-react-native';
-import { useNetInfo } from '@react-native-community/netinfo';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SymbolView, type SFSymbol } from 'expo-symbols';
 
+import { useOnline } from '@/modules/core/useOnline';
 import { SettingsButton } from '@/modules/ui';
 import AirportPanel, { type AirportTarget } from './AirportPanel';
 import MapInset from './MapInset';
@@ -70,6 +70,8 @@ function firstFix(timeoutMs = 20000): Promise<GeolocationPosition | undefined> {
 LogBox.ignoreLogs(['Error parsing PMTiles directory']);
 
 const NEAR_ME_ZOOM = 9;
+/** MapLibre keeps the zoom when following starts at or above about 10.5. */
+const FOLLOW_START_ZOOM = 10.6;
 const LAST_POSITION_KEY = 'map.lastPosition.v1';
 
 // Layers a tap can open: airports (and their labels), METAR stations, TFRs.
@@ -146,7 +148,7 @@ export default function NativeMap() {
   const { filters, update, reset } = useMapFilters();
   const aviation = useAviationData();
   const installedById = useInstalledRegions();
-  const net = useNetInfo();
+  const online = useOnline();
   const [panelOpen, setPanelOpen] = useState(false);
   const [failed, setFailed] = useState(false);
   const [searchOpen, setSearchOpen] = useState<[number, number] | null>(null);
@@ -169,6 +171,8 @@ export default function NativeMap() {
   const [editOpen, setEditOpen] = useState(false);
   const model = usePlanModel(route, { active: planning, terrain: drawer === 'profile' });
   const [follow, setFollow] = useState(false);
+  /** The GPS button was pressed and the map is on its way to you. */
+  const [seeking, setSeeking] = useState(false);
   // Following your position: map held north up, or turned with your track (the default).
   const [northUp, setNorthUp] = useState(false);
   const compassRef = useRef<CompassHandle>(null);
@@ -346,19 +350,46 @@ export default function NativeMap() {
     setSearchOpen(center ?? START.center);
   }, []);
 
-  // GPS: first press shows your position and follows it (track up when moving);
-  // dragging the map stops following; press again to follow again or to turn it off.
+  // GPS button: centres the map on you and keeps it there (track up when moving). Dragging the map
+  // stops following; press again to come back. It never turns the position dot off.
   const onLocate = useCallback(async () => {
-    if (locating && follow) {
-      setLocating(false);
-      setFollow(false);
+    const granted = await LocationManager.requestPermissions().catch(() => false);
+    if (!granted) {
+      Alert.alert('Location is off', 'Allow location for FlightElevate in Settings to centre the map on you.', [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Open Settings', onPress: () => void Linking.openSettings() },
+      ]);
       return;
     }
-    const granted = await LocationManager.requestPermissions();
-    if (!granted) return;
+    userMoved.current = true; // The opening move to your position must not override this one.
     setLocating(true);
-    setFollow(true);
-  }, [locating, follow]);
+    // Your zoom is kept; only a far-out view comes in, close enough to be useful.
+    const now = (await mapRef.current?.getZoom().catch(() => null)) ?? NEAR_ME_ZOOM;
+    const zoom = now < 7 ? NEAR_ME_ZOOM : now;
+    if (follow) {
+      // Already centred: only a far-out view changes.
+      if (zoom !== now) cameraRef.current?.zoomTo(zoom, { duration: 500 });
+      return;
+    }
+    setSeeking(true);
+    const p = await firstFix(8000);
+    if (p) lastFix.current = { center: [p.coords.longitude, p.coords.latitude], at: Date.now() };
+    const fix = lastFix.current;
+    if (!fix || Date.now() - fix.at > 60000) {
+      setSeeking(false);
+      Alert.alert('No GPS position yet', 'The GPS has no fix. Try again in a moment, with a clear view of the sky.');
+      return;
+    }
+    // Starting to follow from below this zoom makes MapLibre jump to street level. So arrive on
+    // your position at that zoom, start following there, then go to the zoom wanted.
+    const start = Math.max(zoom, FOLLOW_START_ZOOM);
+    cameraRef.current?.easeTo({ center: fix.center, zoom: start, duration: 500 });
+    setTimeout(() => {
+      setFollow(true);
+      setSeeking(false);
+      if (start !== zoom) setTimeout(() => cameraRef.current?.zoomTo(zoom, { duration: 400 }), 400);
+    }, 600);
+  }, [follow]);
 
   // Zoom buttons: one level per press, around the map centre (or your position while following).
   const zoomBy = useCallback(async (delta: number) => {
@@ -622,7 +653,7 @@ export default function NativeMap() {
   const mapStyle = useMemo(() => buildMapStyle(installed), [installed]);
 
   // Offline (or "use downloaded maps only"), draw the downloaded regions instead of R2.
-  const offline = net.isInternetReachable === false;
+  const offline = !online;
   const useDownloaded = installed.length > 0 && (offline || filters.preferDownloaded);
   // Offline: just says so. Online it is the "Use downloaded maps only" setting, and a tap turns it
   // off (with it on, charts show only inside downloaded regions, which is easy to forget).
@@ -656,6 +687,9 @@ export default function NativeMap() {
         // Our own compass is at the top right (the built-in one sat under the settings button).
         compass={false}
         scaleBar
+        // Bottom left above the logo, over the radar bar or plan panel when one is open: at the top
+        // (the default) it sat under the Plan and search buttons.
+        scaleBarPosition={{ bottom: 36 + (layout.drawerH ? layout.drawerH + 8 : 0) + (filters.radar ? 72 : 0), left: layout.drawerH || filters.radar ? layout.mapLeft + RAIL_W + 10 : 12 }}
         onDidFailLoadingMap={() => setFailed(true)}
         onRegionWillChange={(e) => {
           if (e.nativeEvent.userInteraction) userMoved.current = true;
@@ -790,24 +824,26 @@ export default function NativeMap() {
         </View>
       ) : null}
 
-      {/* Tool rail on the left edge: layers, radar, sectional, position, zoom. */}
+      {/* Tool rail on the left edge: layers, radar, sectional, zoom. */}
       <View style={[styles.rail, { top: layout.railTop, left: layout.mapLeft }]}>
         <RailButton label="Layers" icon="≡" on={panelOpen} onPress={() => (setSearchOpen(null), setPanelOpen((o) => !o))} />
         <RailButton label="Radar" icon="◉" symbol="cloud.rain.fill" badge="play.fill" on={filters.radar} onPress={() => update({ radar: !filters.radar })} />
         <RailButton label="Sectional" icon="▦" on={filters.sectional} onPress={() => update({ sectional: !filters.sectional })} />
-        <RailButton label={locating ? (follow ? 'Stop following' : 'Follow') : 'My position'} icon="➤" on={locating} onPress={() => void onLocate()} />
         <View style={styles.railRule} />
         <RailButton label="Zoom in" icon="+" onPress={() => void zoomBy(1)} />
         <RailButton label="Zoom out" icon="−" onPress={() => void zoomBy(-1)} />
       </View>
 
-      {/* Compass: top right, under the search bar. Not bottom right: the radar bar, plan drawer and sheets open there. */}
-      <View style={[styles.rail, { top: layout.railTop + 8, right: layout.mapRight }]}>
+      {/* Compass and GPS centring: top right, under the search bar. Not bottom right: the radar bar, plan drawer and sheets open there. */}
+      <View style={[styles.rail, { top: layout.railTop + 8, right: layout.mapRight, gap: 8 }]}>
         <CompassButton ref={compassRef} following={follow} northUp={northUp} onPress={onCompass} />
+        {/* Blue only while the map is held on your position. */}
+        <RailButton label={follow ? 'Centred on my position' : 'Centre on my position'} icon="◎" symbol={follow || seeking ? 'location.fill' : 'location'} on={follow || seeking} onPress={() => void onLocate()} />
       </View>
 
       {panelOpen && (
-        <View style={[styles.floating, { top: layout.railTop, left: layout.mapLeft + RAIL_W + 10 }]} pointerEvents="box-none">
+        // In front of the profile panel, which otherwise covers the lower layers.
+        <View style={[styles.floating, { top: layout.railTop, left: layout.mapLeft + RAIL_W + 10, zIndex: 30, elevation: 30 }]} pointerEvents="box-none">
           <FiltersPanel
             aviationStatus={aviation.status}
             hasDownloads={installed.length > 0}
