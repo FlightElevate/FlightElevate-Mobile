@@ -37,6 +37,7 @@ import SpeedBriefing from './SpeedBriefing';
 import { AltitudesSection, ProfileSection } from './ProfilePanels';
 import { flyProfile, performanceOf } from './profile';
 import { parseRouteSafe, type NavData, type RouteToken } from './routeParser';
+import { navaidFirst } from './useSuggestions';
 import { useRouteWinds } from './routeWinds';
 import { deleteServerPlan, getServerPlan, listServerPlans, mergeFlights, saveServerPlan, type FlightListItem, type ServerPlanSummary } from './server';
 import { loadSavedFlights, storeSavedFlights } from './store';
@@ -372,7 +373,7 @@ function PlanTab({
           );
         })}
         <View style={styles.addBox}>
-          {wps.length >= 2 ? <SearchBox index={index} near={near} placeholder="Add a navaid, fix or airport before the destination" onPick={addPoint} /> : null}
+          {wps.length >= 2 ? <SearchBox index={index} near={[wps[wps.length - 1].lon, wps[wps.length - 1].lat]} placeholder="Add a navaid, fix or airport before the destination" onPick={addPoint} /> : null}
         </View>
       </View>
 
@@ -452,7 +453,9 @@ function SearchBox({ index, near, airportsOnly, placeholder, onPick }: { index: 
     if (!airportsOnly && nav) {
       const list = [...(nav.byIdent.get(text.toUpperCase()) ?? [])];
       if (near) list.sort((a, b) => distanceNm(near[0], near[1], a.lon, a.lat) - distanceNm(near[0], near[1], b.lon, b.lat));
-      list.slice(0, 4).forEach((w) => out.push({ key: `n-${w.type}-${w.ident}-${w.lon}-${w.lat}`, wp: w }));
+      const hits = list.slice(0, 4).map((w) => ({ key: `n-${w.type}-${w.ident}-${w.lon}-${w.lat}`, wp: w }));
+      out.splice(navaidFirst(text.toUpperCase(), hits[0]?.wp, out[0]?.wp, near) ? 0 : out.length, 0, ...hits.slice(0, 1));
+      out.push(...hits.slice(1));
     }
     return out;
   }, [text, index, nav, near, airportsOnly]);

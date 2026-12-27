@@ -13,6 +13,17 @@ export type Suggestion = { key: string; wp: Waypoint };
 
 let airportIndex: IndexedAirport[] | null = null;
 
+/**
+ * The navaid or fix with exactly this ident goes above the airports when it is clearly nearer:
+ * CCB near Mysore is the Coimbatore VOR, not KCCB in California. On its own airport it stays below.
+ */
+export function navaidFirst(q: string, nav: Waypoint | undefined, airport: Waypoint | undefined, near: readonly [number, number] | null | undefined): boolean {
+  if (!nav || nav.ident !== q || !near) return false;
+  if (!airport) return true;
+  const d = (w: Waypoint) => distanceNm(near[0], near[1], w.lon, w.lat);
+  return d(nav) + 50 < d(airport);
+}
+
 export function useSuggestions(text: string, { airportsOnly = false, near = null, limit = 8 }: { airportsOnly?: boolean; near?: [number, number] | null; limit?: number } = {}): Suggestion[] {
   const q = text.trim().toUpperCase();
   const [index, setIndex] = useState<IndexedAirport[] | null>(airportIndex);
@@ -62,11 +73,13 @@ export function useSuggestions(text: string, { airportsOnly = false, near = null
       for (const [ident, list] of nav.byIdent) {
         if (!ident.startsWith(q)) continue;
         navHits.push(...list);
-        if (navHits.length > 400) break;
+        if (navHits.length > 1500) break;
       }
       if (near) navHits.sort((a, b) => distanceNm(near[0], near[1], a.lon, a.lat) - distanceNm(near[0], near[1], b.lon, b.lat));
       navHits.sort((a, b) => Number(b.ident === q) - Number(a.ident === q));
-      navHits.slice(0, limit - out.length).forEach((w) => out.push({ key: `n-${w.type}-${w.ident}-${w.lon}-${w.lat}`, wp: w }));
+      const hits = navHits.slice(0, limit - out.length).map((w) => ({ key: `n-${w.type}-${w.ident}-${w.lon}-${w.lat}`, wp: w }));
+      out.splice(navaidFirst(q, hits[0]?.wp, out[0]?.wp, near) ? 0 : out.length, 0, ...hits.slice(0, 1));
+      out.push(...hits.slice(1));
     }
     return out.slice(0, limit);
   }, [wanted, q, index, nav, near, airportsOnly, limit]);

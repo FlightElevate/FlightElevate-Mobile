@@ -35,6 +35,9 @@ const clock = (msFromNow: number) => {
   return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 };
 
+/** Where a navaid or fix is added: before the destination, when the route ends at an airport. */
+const beforeDestination = (wps: readonly Waypoint[]) => (wps.length > 1 && wps[wps.length - 1].type === 'airport' ? wps.length - 1 : wps.length);
+
 /**
  * The route along the top of the map, like the website's top bar: From -> To (type a code from two
  * letters or the airport's name and pick it from the list), the points in between as chips, a box
@@ -67,14 +70,15 @@ export default memo(function RouteStrip({ plan, model, onChange, selected, onSel
   const windComp = windDist > 0 && tas > 0 ? windLegs.reduce((s, l) => s + ((l.gs as number) - tas) * l.dist, 0) / windDist : null;
 
   // Where a single typed point goes: after the picked waypoint, into a leg it lies near
-  // (within 30 nm), or at the end. The preview on the map uses the same rule.
+  // (within 30 nm), or at the end; but never past a destination airport unless it is an airport
+  // itself. The preview on the map uses the same rule.
   const insertAt = (p: Waypoint | null): number => {
     if (selected != null) return selected + 1;
     if (p && wps.length > 1) {
       const leg = nearestLeg(plan, p.lon, p.lat);
       if (leg && leg.nm <= 30) return leg.index + 1;
     }
-    return wps.length;
+    return p?.type === 'airport' ? wps.length : beforeDestination(wps);
   };
 
   // Live preview while typing one waypoint.
@@ -115,7 +119,8 @@ export default memo(function RouteStrip({ plan, model, onChange, selected, onSel
       const [nav, airports] = await Promise.all([loadNavData().catch(() => null), loadAirportIndex().catch(() => null)]);
       const idents = routeWordsOf(wps);
       // One point: where the preview showed it. Several (an airway, a string): after the pick or at the end.
-      const single = !/\s/.test(extra) ? parseRouteSafe(extra, { nav, airports, near, user: wps.filter((w) => w.type === 'user') }).waypoints : [];
+      const end = selected != null ? wps[selected] : wps[wps.length - 1];
+      const single = !/\s/.test(extra) ? parseRouteSafe(extra, { nav, airports, near: end ? [end.lon, end.lat] : near, user: wps.filter((w) => w.type === 'user') }).waypoints : [];
       const at = single.length === 1 ? insertAt(single[0]) : selected != null ? selected + 1 : idents.length;
       const routeText = [...idents.slice(0, at), extra, ...idents.slice(at)].filter(Boolean).join(' ');
       const parsed = parseRouteSafe(routeText, { nav, airports, near, user: wps.filter((w) => w.type === 'user') });

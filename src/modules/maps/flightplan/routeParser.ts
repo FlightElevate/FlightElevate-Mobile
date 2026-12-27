@@ -8,10 +8,13 @@
 // it never touches the map or React, and parseRouteSafe never throws.
 //
 // Same ident in several places (fixes reuse names worldwide): the one closest to the previous
-// point wins.
+// point wins, unless even that one is a continent away from the route (plausible.ts): then it is
+// reported, not added.
 import { distanceNm } from '../aviation/navMath';
 import type { IndexedAirport } from '../aviation/airportSearch';
+import { isUnofficial } from '../aviation/worldNavaids';
 import type { Waypoint } from './flightPlan';
+import { plausible, tooFarNote } from './plausible';
 import { proceduresNow, resolveProcedureToken, type AirportProcedures } from './procedures';
 
 const AIRWAY_RE = /^(V|J|T|Q|A|B|G|R|L|M|N|W|Y|UL|UN|UM|UT)\d{1,4}[A-Z]?$/;
@@ -50,6 +53,9 @@ export type ParseContext = {
   /** SIDs / STARs of the departure and destination; by default whatever is loaded for the first and last word. */
   procs?: { dep: AirportProcedures | null; arr: AirportProcedures | null; depRunway?: string | null; arrRunway?: string | null } | null;
 };
+
+type Place = { lon: number; lat: number };
+const SAME_PLACE_NM = 20;
 
 function closest<T extends { lon: number; lat: number }>(list: readonly T[] | undefined, from: { lon: number; lat: number } | null): T | null {
   if (!list?.length) return null;
@@ -97,16 +103,25 @@ function airportMaps(index: readonly IndexedAirport[]): AirportMaps {
 // Which place an ident means: a full airport code (KATL) first, then a navaid or fix (CTY is Cross
 // City VOR, not KCTY), then an airport by its short code (IMM, MCO). Duplicates: the one nearest
 // the point before.
-function resolve(ident: string, ctx: ParseContext, near: { lon: number; lat: number } | null): Waypoint | null {
+// Unofficial navaids (outside the US) reuse hundreds of US codes: MCO and MIA are beacons abroad.
+// One is only taken over an FAA point or an airport's short code when it is less of a detour.
+function resolve(ident: string, ctx: ParseContext, near: Place | null, to: Place | null): Waypoint | null {
   const user = ctx.user?.find((w) => w.ident === ident);
   if (user) return user;
   const maps = ctx.airports ? airportMaps(ctx.airports) : null;
   const exact = maps?.exact.get(ident);
   if (exact?.length) return toWaypoint(closest(exact, near) as IndexedAirport);
   const navList = ctx.nav?.byIdent.get(ident);
-  if (navList?.length) return closest(navList, near);
-  const alias = maps?.alias.get(ident);
-  return alias?.length ? toWaypoint(closest(alias, near) as IndexedAirport) : null;
+  const alias = closest(maps?.alias.get(ident), near);
+  const airport = alias ? toWaypoint(alias) : null;
+  const known = closest(navList?.filter((w) => !isUnofficial(w.name)), near) ?? airport;
+  const unofficial = closest(navList?.filter((w) => isUnofficial(w.name)), near);
+  if (!known || !unofficial) return known ?? unofficial;
+  if (!near) return known;
+  const via = (w: Place) => distanceNm(near.lon, near.lat, w.lon, w.lat) + (to ? distanceNm(w.lon, w.lat, to.lon, to.lat) : 0);
+  // An airport and the VOR on it: the VOR, as for US points.
+  const slack = known.type === 'airport' ? SAME_PLACE_NM : 0;
+  return via(unofficial) < via(known) + slack ? unofficial : known;
 }
 
 function coordinate(text: string): Waypoint | null {
@@ -191,8 +206,16 @@ export function parseRoute(text: string, ctx: ParseContext = {}): ParsedRoute {
   const procs = ctx.procs ?? (words.length ? { dep: proceduresNow(words[0]), arr: words.length > 1 ? proceduresNow(words[words.length - 1]) : null } : null);
   // Pass 1: fixed points, each chosen nearest the point before it.
   let last: Waypoint | { lon: number; lat: number } | null = ctx.near ? { lon: ctx.near[0], lat: ctx.near[1] } : null;
+  // The ends of the route, to judge what lies between: the destination is known before its turn when
+  // it is a full airport code.
+  const airports = ctx.airports ? airportMaps(ctx.airports).exact : null;
+  const to: Place | null = words.length > 1 ? (airports?.get(words[words.length - 1])?.[0] ?? null) : null;
+  let from: Waypoint | null = null;
+  let before: Waypoint | null = null;
   for (const t of tokens) {
     if (t.text === 'DCT') continue;
+    before = tokens.slice(0, tokens.indexOf(t)).reverse().find((x) => x.points.length)?.points.at(-1) ?? null;
+    from ??= before;
     const coord = coordinate(t.text);
     if (coord) {
       t.points = [coord];
@@ -224,10 +247,15 @@ export function parseRoute(text: string, ctx: ParseContext = {}): ParsedRoute {
       t.airway = true;
       continue;
     }
-    const w: Waypoint | null = resolve(t.text, ctx, last);
+    const w: Waypoint | null = resolve(t.text, ctx, last, to);
     if (!w) {
       t.status = 'notfound';
       t.note = AIRWAY_RE.test(t.text) && !ctx.nav ? 'Airways are still loading' : 'Not found';
+      continue;
+    }
+    if (before && w.type !== 'user' && !plausible(w, { from, to, last: before })) {
+      t.status = 'notfound';
+      t.note = tooFarNote(w, before);
       continue;
     }
     t.points = [w];

@@ -7,6 +7,7 @@ import { File, Paths } from 'expo-file-system';
 import { WEB_URL } from '@/config';
 
 import { derived, yieldToUi } from '../aviation/derivedCache';
+import { withWorldNavaids, worldNavaids } from '../aviation/worldNavaids';
 
 import type { Waypoint } from './flightPlan';
 import type { NavData } from './routeParser';
@@ -29,7 +30,8 @@ async function readDataset(name: string): Promise<FeatureCollection> {
   try {
     const res = await fetch(`${WEB_URL}/aviation/${name}.geojson`);
     if (!res.ok) return EMPTY;
-    const body = (await res.json()) as FeatureCollection;
+    const text = await res.text();
+    const body = JSON.parse(name === 'navaids' ? withWorldNavaids(text, worldNavaids()) : text) as FeatureCollection;
     return Array.isArray(body?.features) ? body : EMPTY;
   } catch {
     return EMPTY;

@@ -3,6 +3,8 @@ import { useEffect, useState } from 'react';
 
 import { WEB_URL } from '@/config';
 
+import { WORLD_NAVAIDS_VERSION, withWorldNavaids, worldNavaids } from './aviation/worldNavaids';
+
 /**
  * Aviation data for the map (the same public files the website uses), kept on the phone so the
  * layers work without signal. On each map open: show the saved copy at once, then refresh it in
@@ -41,7 +43,8 @@ const localFile = (dataset: AviationDataset) => new File(folder(), `${dataset}.g
 
 // When each dataset was last saved, kept in our own small file (file modification times are
 // not reliable across platforms).
-type SavedTimes = Partial<Record<AviationDataset, number>>;
+// `world`: which world navaid list has been added to the saved navaids file.
+type SavedTimes = Partial<Record<AviationDataset | 'world', number>>;
 const metaFile = () => new File(folder(), 'saved.json');
 
 async function readSavedTimes(): Promise<SavedTimes> {
@@ -93,6 +96,9 @@ async function download(dataset: AviationDataset): Promise<void> {
   if (dataset === 'airports') {
     target.write(airportsToGeoJSON(await temp.text()));
     temp.delete();
+  } else if (dataset === 'navaids') {
+    target.write(withWorldNavaids(await temp.text(), worldNavaids()));
+    temp.delete();
   } else {
     if (target.exists) target.delete();
     temp.move(target);
@@ -135,6 +141,22 @@ export function useAviationData() {
       const saved = await readSavedTimes();
       publish(saved);
 
+      // Saved before this world navaid list existed: add it now, no signal needed.
+      const navaidsAt = savedTime(saved, 'navaids');
+      if (navaidsAt !== null && saved.world !== WORLD_NAVAIDS_VERSION) {
+        try {
+          const file = localFile('navaids');
+          file.write(withWorldNavaids(await file.text(), worldNavaids()));
+          saved.world = WORLD_NAVAIDS_VERSION;
+          saved.navaids = navaidsAt + 1; // a new version, so the map reloads the file
+          writeSavedTimes(saved);
+          publish(saved);
+        } catch {
+          // The saved file is damaged: download it again.
+          delete saved.navaids;
+        }
+      }
+
       const stale = datasets.filter((d) => {
         const time = savedTime(saved, d);
         return time === null || Date.now() - time > MAX_AGE_MS;
@@ -144,7 +166,9 @@ export function useAviationData() {
       setStatus((s) => ({ ...s, updating: true }));
       const results = await Promise.allSettled(stale.map(download));
       results.forEach((result, i) => {
-        if (result.status === 'fulfilled') saved[stale[i]] = Date.now();
+        if (result.status !== 'fulfilled') return;
+        saved[stale[i]] = Date.now();
+        if (stale[i] === 'navaids') saved.world = WORLD_NAVAIDS_VERSION;
       });
       writeSavedTimes(saved);
       if (cancelled) return;
