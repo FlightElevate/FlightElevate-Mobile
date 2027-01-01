@@ -4,6 +4,7 @@ import { RefreshControl, StyleSheet, Text, View, useWindowDimensions } from 'rea
 
 import { useAuth } from '@/modules/auth/AuthContext';
 import { PlanCard } from '@/modules/billing/PlanCard';
+import { DocumentsLink } from '@/modules/documents/DocumentsLink';
 import { Banner, Body, Card, Screen, SettingsButton, Title, useColors } from '@/modules/ui';
 
 import { fetchTotals, type Totals } from './api';
@@ -99,6 +100,7 @@ export default function DashboardScreen() {
     <Screen refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} />}>
       <Title right={<SettingsButton />}>Dashboard</Title>
       <PlanCard plan={user?.personal_plan} compact />
+      <DocumentsLink />
       {fromCache && totals ? <Banner tone="info">Offline. Showing the totals saved on this phone.</Banner> : null}
 
       <Card>

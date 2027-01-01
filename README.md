@@ -25,6 +25,7 @@ Routes in `src/app` are one line each; everything else lives in a module.
 | `src/modules/aircraft/` | My aircraft (personal profiles, no meters) and the school fleet (read-only). |
 | `src/modules/maps/` | Map tab. Behind the same switch as the website (`can_use_map` / `MAP_ALLOWED_USERS`); everyone sees "coming soon" while maps are in testing. |
 | `src/modules/billing/` | Free-hours / plan status. Buying plans (Stripe, in-app purchase) comes later. |
+| `src/modules/documents/` | My Documents: the pilot's own files, kept only on the phone. Separate from the school Documents on the website. |
 | `src/modules/ui/` | Shared components and colors (large touch targets, light/dark). |
 
 ## Rules (same as the backend)
