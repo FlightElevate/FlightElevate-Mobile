@@ -58,6 +58,8 @@ function RootStack() {
         <Stack.Screen name="logbook-import" options={{ presentation: 'modal', headerShown: true, title: 'Import logbook', headerLeft: close }} />
         <Stack.Screen name="plans" options={{ presentation: 'modal', headerShown: true, title: 'Plans', headerLeft: close }} />
         <Stack.Screen name="settings" options={{ presentation: 'modal', headerShown: true, title: 'Settings', headerLeft: close }} />
+        <Stack.Screen name="documents" options={{ headerShown: true, title: 'My Documents', headerBackTitle: 'Dashboard' }} />
+        <Stack.Screen name="document-edit" options={{ presentation: 'modal', headerShown: true, title: 'Document', headerLeft: cancel }} />
         <Stack.Screen name="endorsements" options={{ headerShown: true, title: 'Endorsements', headerBackTitle: 'Logbook' }} />
         <Stack.Screen name="endorsement-new" options={{ presentation: 'modal', headerShown: true, title: 'Endorsement', headerLeft: cancel }} />
         <Stack.Screen name="endorsement" options={{ headerShown: true, title: 'Endorsement' }} />
